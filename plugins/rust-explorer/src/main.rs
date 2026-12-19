@@ -53,6 +53,7 @@ mod finding;
 mod edits;
 mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
+mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
 mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
 mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
 mod peek; // Space: the file in a window of its own (PowerToys Peek)
@@ -170,7 +171,8 @@ const MENU_WALLPAPER: u32 = 0x9018;
 const MENU_LOCATION: u32 = 0x9019;
 const MENU_LOCKS: u32 = 0x9020; // who is using this (locksmith.rs)
 const MENU_RESIZE: u32 = 0x9021; // resize pictures (resize.rs)
-const MENU_BULK_RENAME: u32 = 0x9022; // rename many (renamer.rs)
+const MENU_BULK_RENAME: u32 = 0x9022;
+const MENU_MANAGE: u32 = 0x9024; // rename many (renamer.rs)
 
 
 #[cfg(test)]

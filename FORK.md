@@ -14,6 +14,7 @@
 | 颜色选取器（替代 PowerToys Color Picker） | 常驻 `--toys`，Win+Shift+C 取色，单击复制 `#RRGGBB`，Shift+单击复制 `rgb()`；`--toys-install` 设为开机启动 | `toys.rs` |
 | 调整图片大小（替代 PowerToys Image Resizer） | 右键图片 →「调整图片大小」，7 个预设，另存为「名 (1920x1080).ext」 | `resize.rs` |
 | 批量改名（替代 PowerToys PowerRename） | 右键 →「批量改名」，查找替换、正则、实时预览、冲突检查 | `bulkrename.rs` |
+| 右键菜单管理 | 右键 →「管理右键菜单…」，列出所有右键扩展（第三方在前），取消勾选即禁用（写入当前用户的 Shell Extensions\\Blocked，资源管理器同样生效），可一键禁用全部第三方 | `menumgr.rs` |
 | 多词搜索（类似 File+ / Everything） | 输入多个词、不分顺序；词可以出现在上级文件夹名里，但至少一个在文件名里 | `rust-search/src/main.rs`、`finding.rs` |
 
 ## 构建

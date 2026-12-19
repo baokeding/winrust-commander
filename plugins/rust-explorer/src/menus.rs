@@ -192,6 +192,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         extra.push((MENU_RESIZE, t!("Изменить размер изображений", "Resize pictures", zh: "调整图片大小", tw: "調整圖片大小")));
     }
     if !paths.is_empty() && !in_zip() { extra.push((MENU_BULK_RENAME, t!("Массовое переименование", "Rename in bulk", zh: "批量改名", tw: "批次重新命名"))); }
+    extra.push((MENU_MANAGE, t!("Управление контекстным меню…", "Manage this menu…", zh: "管理右键菜单…", tw: "管理右鍵選單…")));
     extra.push((MENU_LOCKS, t!("Кто использует", "Who is using this", zh: "谁在占用", tw: "誰在佔用")));
     let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
@@ -253,6 +254,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
         Ok(sh::MenuChoice::Custom(MENU_BULK_RENAME)) => unsafe { bulkrename::show(h, paths.to_vec()) },
+        Ok(sh::MenuChoice::Custom(MENU_MANAGE)) => unsafe { menumgr::show(h) },
         Ok(sh::MenuChoice::Custom(MENU_RESIZE)) => unsafe { resize::menu(h, paths.to_vec()) },
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.to_vec(), dir.to_path_buf()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) if desk() => {} // keep the desktop selection when no command ran
