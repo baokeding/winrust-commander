@@ -465,12 +465,18 @@ fn excluded(idx: &Index, drive: char, mut rec: u32, rules: &[Exclude]) -> bool {
 fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
     // Shortcuts (.lnk) are candidates first: Start Menu entries are how apps get found, and a plain
     // name-length cut could drop "Google Chrome.lnk" behind hundreds of chrome_*.pak files.
+    // Several words, any order ("kfc dewa pdf"): each must be in the name or in a folder above it, and at least one in
+    // the name, so the hits are the files themselves and not everything under a folder that matches. All in the name ranks first.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
-        if !terms.iter().all(|t| contains_ci(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
+        let in_name = terms.iter().filter(|t| contains_ci(n, t)).count();
+        if in_name == 0 || in_name < terms.len() && !rest_in_folders(idx, rec, n, terms) {
+            return None;
+        }
+        if !rules.is_empty() && excluded(idx, drive, rec, rules) {
             return None;
         }
         let n = n.to_lowercase(); // only for the few hits
-        let rank = if n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
+        let rank = if in_name < terms.len() { 3 } else if n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
         Some((!(n.ends_with(".lnk") || n.ends_with(".exe")) as u8, rank, n.len(), rec))
     });
     let total = hits.len();
@@ -494,6 +500,21 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
         .collect();
     paths.sort_unstable();
     (paths.into_iter().take(SHOW).map(|t| t.4).collect(), total)
+}
+
+/// The terms the name `n` lacks are each in the name of some folder above record `rec`.
+fn rest_in_folders(idx: &Index, rec: u32, n: &str, terms: &[String]) -> bool {
+    let mut left: Vec<&String> = terms.iter().filter(|t| !contains_ci(n, t)).collect();
+    let (mut cur, mut depth) = (rec, 0);
+    while let Some((parent, _)) = idx.get(cur) {
+        if parent == cur || depth > 256 { break; }
+        let Some((_, pname)) = idx.get(parent) else { break };
+        left.retain(|t| !contains_ci(pname, t));
+        if left.is_empty() { return true; }
+        cur = parent;
+        depth += 1;
+    }
+    false
 }
 
 const START_MENU: &str = "\\start menu\\programs\\";
@@ -981,6 +1002,20 @@ mod tests {
         assert_eq!(p[1], "C:\\Users\\Docs\\Report Final.TXT");
         assert_eq!(query(&idx, 'C', &["report".into(), "txt".into()], &[]).1, 1);
         assert_eq!(query(&idx, 'C', &["nope".into()], &[]).1, 0);
+    }
+
+    #[test]
+    fn words_may_be_in_the_folders_above_but_one_must_be_in_the_name() {
+        let idx = sample();
+        let (p, total) = query(&idx, 'C', &["final".into(), "docs".into()], &[]);
+        assert_eq!((total, p[0].as_str()), (1, "C:\\Users\\Docs\\Report Final.TXT"));
+        // any order; a hit with every word in its name comes first
+        let (p, total) = query(&idx, 'C', &["users".into(), "report".into()], &[]);
+        assert_eq!(total, 2);
+        assert_eq!(p[0], "C:\\Users\\Docs\\report");
+        // folders alone are not enough: nothing under Users is named "docs users"
+        assert_eq!(query(&idx, 'C', &["users".into(), "docs".into()], &[]).1, 1); // the Docs folder itself
+        assert_eq!(query(&idx, 'C', &["users".into(), "zzz".into()], &[]).1, 0);
     }
 
     #[test]

@@ -112,7 +112,10 @@ pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
             if ft.is_dir() && !ft.is_symlink() { queue.push_back(e.path()); } // no junction loops
             let name = e.file_name().to_string_lossy().to_lowercase();
             let hit = |v: &mut Vec<Row>| v.push(row(e.path().to_string_lossy().into_owned(), e.metadata().ok().as_ref()));
-            if name.contains(&q) { hit(&mut out); } else if alt != q && other.len() < LOCAL_MAX && name.contains(&alt) { hit(&mut other); }
+            // several words, any order: each in the name or in a folder below the start, at least one in the name
+            let below = e.path().strip_prefix(dir).map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let all = |q: &str| { let t: Vec<&str> = q.split_whitespace().collect(); !t.is_empty() && t.iter().any(|t| name.contains(t)) && t.iter().all(|t| below.contains(t)) };
+            if all(&q) { hit(&mut out); } else if alt != q && other.len() < LOCAL_MAX && all(&alt) { hit(&mut other); }
         }
     }
     if out.is_empty() && !other.is_empty() { (other, cut, true) } else { (out, cut, false) }

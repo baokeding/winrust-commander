@@ -188,6 +188,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景"))); } }
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
+    if !paths.is_empty() && !in_zip() && paths.iter().all(|p| p.is_file() && peek::is_picture(p)) {
+        extra.push((MENU_RESIZE, t!("Изменить размер изображений", "Resize pictures", zh: "调整图片大小", tw: "調整圖片大小")));
+    }
+    if !paths.is_empty() && !in_zip() { extra.push((MENU_BULK_RENAME, t!("Массовое переименование", "Rename in bulk", zh: "批量改名", tw: "批次重新命名"))); }
+    extra.push((MENU_LOCKS, t!("Кто использует", "Who is using this", zh: "谁在占用", tw: "誰在佔用")));
     let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
@@ -227,6 +232,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_LOCKS)) => locksmith::show(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(here),
         Ok(sh::MenuChoice::Custom(MENU_CMD_ADMIN)) => open_admin(h, here, false),
@@ -246,6 +252,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let dest = jobs::free_name(dir, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
+        Ok(sh::MenuChoice::Custom(MENU_BULK_RENAME)) => unsafe { bulkrename::show(h, paths.to_vec()) },
+        Ok(sh::MenuChoice::Custom(MENU_RESIZE)) => unsafe { resize::menu(h, paths.to_vec()) },
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.to_vec(), dir.to_path_buf()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) if desk() => {} // keep the desktop selection when no command ran
         _ => reload(h),

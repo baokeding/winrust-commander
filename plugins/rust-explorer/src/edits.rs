@@ -80,7 +80,7 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if matches!(wp, 13 | 27) && matches!(m, WM_KEYDOWN | WM_CHAR) {
-            if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
+            if m == WM_KEYDOWN { PostMessageW(pane_of(h), WM_GO, wp, 0); }
             return 0; // WM_CHAR swallowed so there is no beep
         }
         if m == WM_CHAR && wp == 0x7F { delete_word(h); return 0; }

@@ -121,6 +121,7 @@ pub(super) fn address_text(path: &Path) -> String {
 }
 
 pub(super) fn window_target() -> (PathBuf, Option<String>) {
+    if let Some(d) = dual::start_override() { return (d, None); }
     if namespace_target().as_deref().is_some_and(is_this_pc_address) { (THIS_PC.into(), None) } else { start_target() }
 }
 

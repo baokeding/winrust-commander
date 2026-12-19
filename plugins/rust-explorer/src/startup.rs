@@ -12,7 +12,7 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
 pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
     let mut explicit_select = false;
     let mut rest: Vec<String> = Vec::new();
-    for raw in args.filter(|arg| arg != "--new-window") {
+    for raw in args.filter(|arg| arg != "--new-window" && !dual::is_flag(arg)) {
         if !rest.is_empty() {
             let t = raw.trim().trim_matches('"');
             if !t.is_empty() {

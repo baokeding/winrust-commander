@@ -51,6 +51,12 @@ mod startup;
 mod navigate;
 mod finding;
 mod edits;
+mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
+mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
+mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
+mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
+mod peek; // Space: the file in a window of its own (PowerToys Peek)
+mod dual; // rust-commander: two panes side by side, Total Commander keys
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 use places::*;
 use desktop::*;
@@ -162,6 +168,9 @@ const MENU_PROPERTIES: u32 = 0x9016;
 const MENU_MORE: u32 = 0x9017;
 const MENU_WALLPAPER: u32 = 0x9018;
 const MENU_LOCATION: u32 = 0x9019;
+const MENU_LOCKS: u32 = 0x9020; // who is using this (locksmith.rs)
+const MENU_RESIZE: u32 = 0x9021; // resize pictures (resize.rs)
+const MENU_BULK_RENAME: u32 = 0x9022; // rename many (renamer.rs)
 
 
 #[cfg(test)]
@@ -1658,7 +1667,7 @@ mod desk {
         let at = DROP_AT.take().or_else(|| unsafe {
             let mut c = POINT { x: 0, y: 0 };
             GetCursorPos(&mut c);
-            (GetAncestor(WindowFromPoint(c), GA_ROOT) == h).then_some((c.x, c.y))
+            (pane_of(WindowFromPoint(c)) == h).then_some((c.x, c.y))
         });
         let Some(at) = at else { return false };
         let mut pt = POINT { x: at.0, y: at.1 };
@@ -1960,11 +1969,22 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_PAINT if !desk() => { ui::paint_status(h); 0 }
             WM_COPYDATA if !desk() => {
                 let c = &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
-                if c.dwData != TAB_MAGIC || c.lpData.is_null() { return 0; }
+                if c.lpData.is_null() || !(c.dwData == TAB_MAGIC || c.dwData == dual::GO_MAGIC) { return 0; }
+                if c.dwData == TAB_MAGIC && dual::on() { return 0; } // a pane of rust-commander takes no folders from other windows
                 let s: Vec<u16> = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize).as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                if c.dwData == dual::GO_MAGIC {
+                    PostMessageW(h, dual::WM_DUAL_GO, Box::into_raw(Box::new(String::from_utf16_lossy(&s))) as usize, 0);
+                    return 1;
+                }
                 // later: a slow folder must not hold up the sender
                 PostMessageW(h, WM_TAB, Box::into_raw(Box::new(String::from_utf16_lossy(&s))) as usize, 0);
                 1
+            }
+            dual::WM_DUAL => { dual::on_msg(h, wp); 0 }
+            dual::WM_DUAL_GO => {
+                let s = Box::from_raw(wp as *mut String);
+                load(h, PathBuf::from(s.trim_end_matches('\0')));
+                0
             }
             WM_TAB => {
                 let s = Box::from_raw(wp as *mut String);
@@ -2117,7 +2137,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
-            WM_DESTROY => { GEN.fetch_add(1, Relaxed); if !desk() { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { GEN.fetch_add(1, Relaxed); if !desk() && !dual::on() { save_place(h); } dual::on_destroy(); peek::destroy(); windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
@@ -2152,6 +2172,16 @@ fn main() {
     if env::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }
+    dual::init();
+    {
+        let a: Vec<String> = env::args().skip(1).collect();
+        let has = |s: &str| a.iter().any(|x| x == s);
+        if has("--toys") || has("--pick-color") { toys::run(has("--pick-color")); return; }
+        if has("--toys-install") || has("--toys-uninstall") {
+            if let Err(e) = toys::install(has("--toys-install")) { eprintln!("{e}"); std::process::exit(1); }
+            return;
+        }
+    }
     let bin = bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
         // control.exe opens its own window; explorer.exe given a namespace address opens it directly (no folder verb involved)
@@ -2182,7 +2212,7 @@ fn main() {
         None
     };
     let new_window = env::args().skip(1).any(|arg| arg == "--new-window");
-    if !bin && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
+    if !bin && !new_window && !desktop && !dual::on() && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
@@ -2203,6 +2233,7 @@ fn main() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::proc), hInstance: inst, lpszClassName: w("RxChrome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("RxNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
+        if dual::on() && !desktop { return dual::run(inst); } // rust-commander: one frame, two panes on their own threads
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);
             // the whole screen: it paints the wallpaper too; the icon list sits above the bar (desk_top / desk_bottom)
@@ -2240,12 +2271,37 @@ fn main() {
             if IsIconic(win) == 0 && GetForegroundWindow() != win { winrust_common::fg::force(win); }
             win
         };
+        pump(browser);
+    }
+}
+
+/// The window whose state this thread holds: the RustExplorer window `h` is in. A pane of rust-commander is a child of
+/// the frame, so GA_ROOT would be the frame; an ordinary window is its own root.
+pub(crate) fn pane_of(h: HWND) -> HWND {
+    unsafe {
+        let mut x = h;
+        while !x.is_null() {
+            let mut cls = [0u16; 32];
+            let n = GetClassNameW(x, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+            if cls[..n] == *w("RustExplorer").split_last().unwrap().1 { return x; }
+            x = GetAncestor(x, GA_PARENT);
+            if x == windows_sys::Win32::UI::WindowsAndMessaging::GetDesktopWindow() { break; }
+        }
+        GetAncestor(h, GA_ROOT)
+    }
+}
+
+/// The message loop of a file window (each pane of rust-commander runs its own on its own thread).
+pub(crate) unsafe fn pump(browser: HWND) {
+    unsafe {
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0 as _, 0, 0) > 0 {
+            if peek::key(&msg) { continue; } // keys of the Space preview window
+            if dual::key(&msg, browser) { continue; } // rust-commander: Tab, F5..F8, Ctrl+U, Ctrl+R
             // Before translating or dispatching to the focused child: the list, address/search
             // edit and navigation all share this shortcut, but owned dialogs have their own root.
             if msg.message == WM_KEYDOWN && msg.wParam == b'W' as usize
-                && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
+                && !browser.is_null() && pane_of(msg.hwnd) == browser && IsWindowEnabled(browser) != 0
                 && GetKeyState(VK_CONTROL as i32) < 0
                 && [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().all(|vk| GetKeyState(vk as i32) >= 0)
             {
@@ -2254,14 +2310,14 @@ fn main() {
             }
             // Ctrl+wheel over the icons: bigger or smaller, as in Explorer (the list itself would only scroll)
             if msg.message == WM_MOUSEWHEEL && msg.wParam & 0x0008 != 0 && msg.hwnd == ST.with_borrow(|st| st.list) { // 8 = MK_CONTROL
-                zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
+                zoom(pane_of(msg.hwnd), (msg.wParam >> 16) as u16 as i16 as i32);
                 continue;
             }
             if msg.message == WM_KEYDOWN && msg.wParam == b'Z' as usize
                 && GetKeyState(VK_CONTROL as i32) < 0
                 && [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().all(|vk| GetKeyState(vk as i32) >= 0)
             {
-                let root = GetAncestor(msg.hwnd, GA_ROOT);
+                let root = pane_of(msg.hwnd);
                 let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) } else { ptr::null_mut() };
                 if !target.is_null() && root == target && IsWindowEnabled(target) != 0 && !focus_is_text_input(target) {
                     if msg.lParam & (1 << 30) == 0 { undo_last(target); } // first key-down only; edit boxes keep native text undo
@@ -2275,13 +2331,13 @@ fn main() {
                 && GetKeyState(VK_SHIFT as i32) < 0 && msg.lParam & (1 << 30) == 0
             {
                 let list = ST.with_borrow(|st| st.list);
-                let root = GetAncestor(msg.hwnd, GA_ROOT);
+                let root = pane_of(msg.hwnd);
                 if msg.hwnd == list || msg.hwnd == root { keyboard_menu(root, list); continue; }
             }
             // Alt+Left / Right / Up / Enter / D arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
             if msg.message == WM_SYSKEYDOWN && !desk() {
                 let act = match msg.wParam { 0x25 => 1, 0x27 => 2, 0x0D => 3, 0x26 => 4, 0x44 => 5, _ => 0 };
-                if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
+                if act != 0 { PostMessageW(pane_of(msg.hwnd), WM_NAV, act, 0); continue; }
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

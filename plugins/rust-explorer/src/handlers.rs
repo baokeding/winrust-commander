@@ -4,7 +4,8 @@
 
 use super::*;
 
-pub(super) static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(u32, usize, PathBuf)>> = std::sync::OnceLock::new();
+// per thread: each pane of rust-commander has its own thumbnail worker answering its own window
+thread_local! { pub(super) static TX: std::cell::OnceCell<std::sync::mpsc::Sender<(u32, usize, PathBuf)>> = const { std::cell::OnceCell::new() }; }
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
@@ -48,7 +49,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             THUMB_PX.store(ui::sc(saved_thumb_size()), Relaxed);
             let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            let _ = TX.set(sh::start_thumbs(h as isize));
+            TX.with(|t| { let _ = t.set(sh::start_thumbs(h as isize)); });
             let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
@@ -204,7 +205,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives {
                         if r.thumb == -2 {
                             r.thumb = -1;
-                            if let Some(tx) = TX.get() { let _ = tx.send((GEN.load(std::sync::atomic::Ordering::Relaxed), i, dir.join(&r.name))); }
+                            TX.with(|t| if let Some(tx) = t.get() { let _ = tx.send((GEN.load(std::sync::atomic::Ordering::Relaxed), i, dir.join(&r.name))); });
                         }
                         it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                     } else if it.mask & LVIF_IMAGE != 0 {
@@ -325,8 +326,8 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         } else { delete_to_bin(h, &paths, &dir); }
                     }
                     0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
-                    // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
-                    0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
+                    // Space / Ctrl+Space: Peek, the file in a window of its own (Enter there opens it in its app)
+                    0x20 if !desk() => if let Some(p) = paths.first() { peek::toggle(h, p.clone()); },
                     0x71 if !this_pc(&dir) && !in_zip() => {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
