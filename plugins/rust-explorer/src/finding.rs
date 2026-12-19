@@ -64,8 +64,14 @@ pub(super) fn search(h: HWND, q: &str) {
     } else {
         tf!("поиск: {} - совпадений: {}{}{}", "search: {} - {} hits{}{}", ja: "検索: {} - {} 件{}{}", pt: "pesquisa: {} - {} resultados{}{}", zh: "搜索：{} - {} 个结果{}{}", es: "búsqueda: {} - {} resultados{}{}", de: "Suche: {} - {} Treffer{}{}", fr: "recherche : {} — {} résultats{}{}", tr: "arama: {} - {} sonuç{}{}", q, n, where_, more)
     };
+    show_hits(h, rows, &title, q);
+}
+
+/// Absolute-path rows in the list as a flat result (search hits, recent files): `q` in the address pill, `title` as the window text.
+pub(super) fn show_hits(h: HWND, rows: Vec<Row>, title: &str, q: &str) {
+    let n = rows.len();
     ui::set_search(Some(q.to_string()));
-    unsafe { SetWindowTextW(h, w(&title).as_ptr()) };
+    unsafe { SetWindowTextW(h, w(title).as_ptr()) };
     // search hits are a flat list on the virtual list, also when the folder behind them is grouped in the icon view
     if ST.with_borrow(|st| st.grouped_icons) {
         sync_group_state();

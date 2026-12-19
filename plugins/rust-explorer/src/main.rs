@@ -53,6 +53,7 @@ mod finding;
 mod edits;
 mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
+mod recent; // the left pane's "Frequent" folders and "Recent files" by kind
 mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
 mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
 mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
@@ -1089,7 +1090,7 @@ mod sh {
                 unsafe { ScreenToClient(nav as _, &mut p) };
                 let hit = super::ui::nav_at(p.y);
                 super::ui::nav_hot(hit.as_ref().map_or(-1, |h| h.0 as i32));
-                return hit.map(|h| h.1).filter(|p| !super::this_pc(p));
+                return hit.map(|h| h.1).filter(|p| !super::this_pc(p) && !p.to_string_lossy().starts_with("::")); // not "Recent files" or "Map drive"
             }
             let list = super::ST.with_borrow(|st| st.list);
             unsafe { ScreenToClient(list, &mut p) };

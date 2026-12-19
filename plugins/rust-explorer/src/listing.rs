@@ -425,6 +425,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() { ui::set_search(None); } // a folder again: the pill shows its path, and rows group again
     let Some(mut rows) = rows_of(&dir) else { return };
+    if !desk() { recent::note_visit(&dir); ui::nav_refresh_pins(); } // counts towards the left pane's "Frequent" (redrawn only when its rows change)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
     let collapsed = if same { prev_collapsed } else { 0 };

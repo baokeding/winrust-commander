@@ -1229,6 +1229,7 @@ thread_local! {
     static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
     static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
+    static FREQ_COUNT: Cell<usize> = const { Cell::new(0) }; // rows under the "Frequent" heading
     static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
     static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
 }
@@ -1297,16 +1298,36 @@ pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
 }
 
+const FREQ_HEAD: &str = "常去";
+const RECENT_HEAD: &str = "最近文件";
+
+/// The "Frequent" folders (recent.rs), leaving out what the pane already shows.
+fn freq_rows(pins: &[NavItem]) -> Vec<NavItem> {
+    let mut skip: Vec<PathBuf> = pins.iter().map(|p| p.path.clone()).collect();
+    skip.push(PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default()));
+    crate::recent::frequent(&skip).into_iter().map(|p| NavItem {
+        title: p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned(), path: p, glyph: "\u{E8B7}", cap: None,
+    }).collect()
+}
+
 /// Update pins without rescanning the drives and portable devices.
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
     let rows = pin_rows();
+    let freq = freq_rows(&rows);
     let changed = NAV.with_borrow_mut(|nav| {
         let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
         let Some(old) = nav.get(range.clone()) else { return false; };
         if old == rows { return false; }
         PIN_COUNT.set(rows.len());
         nav.splice(range, rows);
+        true
+    }) | NAV.with_borrow_mut(|nav| {
+        let Some(i) = nav.iter().position(|x| x.path.as_os_str().is_empty() && x.title == FREQ_HEAD) else { return false };
+        let range = i + 1..i + 1 + FREQ_COUNT.get();
+        if nav.get(range.clone()) == Some(&freq[..]) { return false; }
+        FREQ_COUNT.set(freq.len());
+        nav.splice(range, freq);
         true
     });
     if changed {
@@ -1419,6 +1440,15 @@ pub fn nav_init(h: HWND) {
     v.extend(rows);
     if let Some(p) = env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: "\u{E753}", cap: None });
+    }
+    // folders opened often, then the recently opened files by kind (recent.rs)
+    let freq = freq_rows(&v[FIRST_PIN..FIRST_PIN + pin_count]);
+    FREQ_COUNT.set(freq.len());
+    v.push(head(FREQ_HEAD));
+    v.extend(freq);
+    v.push(head(RECENT_HEAD));
+    for (key, label, glyph, _) in crate::recent::KINDS {
+        v.push(NavItem { title: label.into(), path: PathBuf::from(format!("{}{key}", crate::recent::PREFIX)), glyph, cap: None });
     }
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
@@ -1618,7 +1648,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_RBUTTONUP => {
-            if let Some((i, path)) = nav_at(y).filter(|(_, p)| p.as_os_str() != MAPDRIVE) {
+            if let Some((i, path)) = nav_at(y).filter(|(_, p)| !p.to_string_lossy().starts_with("::") || this_pc(p)) {
                 let mut at = POINT { x: (lp & 0xFFFF) as i16 as i32, y };
                 ClientToScreen(h, &mut at);
                 crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), at);
