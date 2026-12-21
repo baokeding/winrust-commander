@@ -143,6 +143,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         if single && paths[0].is_file() {
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…"));
         }
+        reuse(MENU_FOLDER, "\u{E838}");
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         if single && link_target(&paths[0]).is_some() {
             add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier"));
@@ -187,6 +188,9 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if paths.len() == 1 { extra.push((MENU_RENAME, t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기"))); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景"))); } }
+    // a search result or a file in a recent list: its own folder, in this pane
+    let home = match paths { [p] if ui::searching() || p.parent().is_some_and(|d| d != dir) => p.parent().map(Path::to_path_buf), _ => None };
+    if home.is_some() { extra.insert(0, (MENU_FOLDER, t!("Открыть папку с файлом", "Open containing folder", ja: "このファイルのフォルダーを開く", pt: "Abrir pasta do arquivo", zh: "打开所在文件夹", es: "Abrir carpeta contenedora", de: "Übergeordneten Ordner öffnen", fr: "Ouvrir le dossier parent", tr: "Bulunduğu klasörü aç", tw: "開啟所在資料夾"))); }
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
     let starred = !paths.is_empty() && paths.iter().all(|p| recent::is_starred(p));
@@ -233,6 +237,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             if mutates { record_unsupported(); }
             reload(h);
         }
+        Ok(sh::MenuChoice::Custom(MENU_FOLDER)) => if let Some(d) = home {
+            let name = paths[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            load(h, d); // ends the search (Back returns to the folder that was searched, not to the results)
+            // after the list has settled, as /select does: selected right away, the new rows' first paint cleared it
+            unsafe { let _ = PostMessageW(h, WM_SELECT, Box::into_raw(Box::new(name)) as usize, 0); }
+        },
         Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),

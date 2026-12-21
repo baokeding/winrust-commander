@@ -176,6 +176,7 @@ const MENU_LOCKS: u32 = 0x9020; // who is using this (locksmith.rs)
 const MENU_RESIZE: u32 = 0x9021; // resize pictures (resize.rs)
 const MENU_BULK_RENAME: u32 = 0x9022;
 const MENU_MANAGE: u32 = 0x9024;
+const MENU_FOLDER: u32 = 0x9026; // a search result / recent file: go to its folder, selected (menus.rs)
 const MENU_STAR: u32 = 0x9025; // pin to / unpin from "最近" in Quick access (recent.rs) // rename many (renamer.rs)
 
 
