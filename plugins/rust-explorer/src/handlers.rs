@@ -134,6 +134,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             20 if let Some(key) = ui::nav_path(lp as usize).and_then(|p| p.to_str().and_then(|s| s.strip_prefix(recent::PREFIX)).map(str::to_string)) => recent::show(h, &key),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
             24 => theme::toggle(h),
+            25 => new_menu(h), // the toolbar's "+": folder, text file, Word document
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
             _ => {}
