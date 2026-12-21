@@ -531,10 +531,21 @@ pub(super) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
                 }
                 let mut rx = rc.right - sc(14);
                 if let Some(&(xr, xa)) = rs.iter().find(|(_, b)| *b == Act::MenuClose(i)) {
-                    if lit {
-                        g(xa, xr, pal().hover, mix(pal().hover, BAD, 0.3), sc(6));
-                        SelectObject(dc, f_gs);
-                        text(dc, "\u{E711}", xr, if hot(xa) { BAD } else { pal().dim }, DT_CENTER);
+                    match it.pin {
+                        // a file's pin: shown on a pinned file all the time, on another one while the pointer is on its row
+                        Some(pinned) => if lit || pinned {
+                            if lit {
+                                g(xa, xr, pal().hover, mix(pal().hover, pal().accent, 0.25), sc(6));
+                            }
+                            SelectObject(dc, f_gs);
+                            let glyph = if pinned && hot(xa) { "\u{E77A}" } else if pinned { "\u{E840}" } else { "\u{E718}" };
+                            text(dc, glyph, xr, if hot(xa) || pinned { pal().accent } else { pal().dim }, DT_CENTER);
+                        },
+                        None => if lit {
+                            g(xa, xr, pal().hover, mix(pal().hover, BAD, 0.3), sc(6));
+                            SelectObject(dc, f_gs);
+                            text(dc, "\u{E711}", xr, if hot(xa) { BAD } else { pal().dim }, DT_CENTER);
+                        },
                     }
                     rx = xr.left - sc(6);
                 }

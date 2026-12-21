@@ -75,6 +75,7 @@ mod paint;
 mod events;
 mod clock;
 mod appmenu;
+mod jump; // files pinned to an app's menu and its recent ones
 mod launch;
 mod snap;
 use geometry::*;

@@ -141,7 +141,7 @@ pub(super) unsafe fn run_other(h: HWND, file: &Path) {
 pub(super) unsafe fn run_exe(h: HWND, exe: &str, file: &Path) {
     let (dir, args) = (file.parent().map_or(String::new(), |p| p.to_string_lossy().into_owned()), file_arg(&file.to_string_lossy()));
     let r = ShellExecuteW(h, w("open").as_ptr(), w(exe).as_ptr(), w(&args).as_ptr(), w(&dir).as_ptr(), SW_SHOWNORMAL) as usize;
-    if r <= 32 { cant_start(h, exe); }
+    if r <= 32 { cant_start(h, exe); } else { note_recent(file); }
 }
 
 pub(super) fn cant_start(h: HWND, what: &str) {

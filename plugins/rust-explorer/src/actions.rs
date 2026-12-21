@@ -17,6 +17,13 @@ pub(super) fn single_click() -> bool {
     f._bitfield & 0x20 == 0 // fDoubleClickInWebView, the 6th flag
 }
 
+/// Puts the file in Windows' Recent list, as Explorer does when it opens one: the bar's jump lists, Office and our own
+/// "Recent files" read it, and without Explorer nothing else adds to it.
+pub(super) fn note_recent(p: &std::path::Path) {
+    let f = w(&p.to_string_lossy());
+    unsafe { windows_sys::Win32::UI::Shell::SHAddToRecentDocs(3, f.as_ptr() as *const _) }; // SHARD_PATHW
+}
+
 pub(super) fn is_pic(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
 }
@@ -135,8 +142,9 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { load(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
+    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { note_recent(&p); let _ = std::process::Command::new(exe).arg(&p).spawn(); }
     else {
+        note_recent(&p);
         // like Explorer: the exe starts in its own folder (games look for files next to it)
         let dir = p.parent().map(|d| w(&d.to_string_lossy()));
         let before = sh::top_windows();

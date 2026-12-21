@@ -65,6 +65,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
     #[derive(Clone, Copy)]
     enum A {
         Win(HWND),
+        File(usize),
         Open,
         CopyPath,
         Pin,
@@ -100,9 +101,26 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
         wins.first().map(|&w| exe_raw(w)).unwrap_or_default()
     };
     let mut items: Vec<(fly::MItem, A)> = Vec::new();
+    // the app's files, as in a Windows jump list: the pinned ones, then the recent ones (not for the file manager)
+    let app = if manager.is_some() { String::new() } else { jump::app_key(&copy_target) };
+    let (pinned, files) = if app.ends_with(".exe") {
+        let pinned = jump::pinned(&app);
+        let titles: Vec<String> = wins.iter().map(|&w| win_title(w)).collect();
+        let recent = jump::recent(&app, &titles, &pinned);
+        let n = pinned.len();
+        (n, pinned.into_iter().chain(recent).collect::<Vec<String>>())
+    } else {
+        (0, vec![])
+    };
+    for (i, f) in files.iter().enumerate() {
+        let it = fly::MItem { icon: jump::file_icon(f), ..fly::MItem::new(jump::label(f)).pinnable(i < pinned) };
+        items.push((if i == pinned && i > 0 { it.sep() } else { it }, A::File(i)));
+    }
+    let after_files = !items.is_empty();
     if wins.len() > 1 {
         for &w in wins.iter().take(6) {
-            items.push((fly::MItem { icon: icon_of(w), ..fly::MItem::new(win_title(w)).closable() }, A::Win(w)));
+            let it = fly::MItem { icon: icon_of(w), ..fly::MItem::new(win_title(w)).closable() };
+            items.push((if after_files && items.last().is_some_and(|x| matches!(x.1, A::File(_))) { it.sep() } else { it }, A::Win(w)));
         }
     }
     if !launch.is_empty() {
@@ -147,6 +165,8 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
     }
     let acts: Vec<A> = items.iter().map(|x| x.1).collect();
     let rows: Vec<Option<HWND>> = acts.iter().map(|a| if let A::Win(w) = *a { Some(w) } else { None }).collect();
+    let file_rows: Vec<Option<usize>> = acts.iter().map(|a| if let A::File(f) = *a { Some(f) } else { None }).collect();
+    let files_pick = files.clone();
     let items = items.into_iter().map(|x| x.0).collect();
     let first_pid = wins.first().map_or(0, |&w| { let mut pid = 0; GetWindowThreadProcessId(w, &mut pid); pid });
     let preview_wins = wins.clone();
@@ -159,6 +179,11 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
         match acts.get(i).copied() {
             Some(A::Win(w)) => {
                 bring(w);
+            }
+            Some(A::File(f)) => {
+                if let Some(p) = files_pick.get(f) {
+                    jump::open_file(p);
+                }
             }
             Some(A::Open) => {
                 if let Some(rx) = &manager { open_file_manager(rx, !wins.is_empty()); } else { open(&wide(&launch)); }
@@ -212,9 +237,13 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
         fly::move_menu(cx, bar, top);
     }
     // the × on a window's row closes just that one: a window gone black hides its own close box (#401)
+    // a file's pin: pinned or unpinned, and the menu comes back at once to show it
     fly::menu_closer(move |i| {
         if let Some(&Some(w)) = rows.get(i) {
             close_window(w);
+        } else if let Some(&Some(f)) = file_rows.get(i) && let Some(p) = files.get(f) {
+            jump::set_pinned(&app, p, f >= pinned);
+            app_menu_on(hwnd, h, on);
         }
     });
     // the window preview header belongs to the primary bar: another monitor's bar has no previews

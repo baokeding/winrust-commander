@@ -24,6 +24,7 @@
 | 工具栏新建按钮 | 「删除」右边的「+」：新建文件夹 / 文本文件 / Word 文档，和右键「新建」同一套 | `desktop.rs` 的 `new_menu`、`ui.rs` |
 | 打开所在文件夹 | 搜索结果和最近文件列表里，右键「打开所在文件夹」：本栏跳到文件所在文件夹并选中它 | `menus.rs` 的 `MENU_FOLDER` |
 | 粘贴文字不再报错 | 剪贴板里只有文字或图片时 Ctrl+V 不做任何事，不再弹「无效的 FORMATETC 结构」 | `actions.rs` 的 `paste` |
+| 任务栏右键固定文件（类似跳转列表） | 任务栏程序右键菜单上方列出「已固定」和「最近」文件（按默认打开程序或窗口标题匹配），悬停点图钉固定/取消，点文件直接打开；固定记录在 %APPDATA%\topbar-jump-pins.txt。Commander 打开文件时写入 Windows 最近记录 | `topbar/src/jump.rs`、`appmenu.rs`；`actions.rs` 的 `note_recent` |
 | 多词搜索（类似 File+ / Everything） | 输入多个词、不分顺序；词可以出现在上级文件夹名里，但至少一个在文件名里 | `rust-search/src/main.rs`、`finding.rs` |
 
 ## 构建
@@ -33,4 +34,4 @@ cargo build --release -p rust-explorer          # target\release\rust-explorer.e
 cd plugins\rust-search; cargo build --release   # 索引服务 rs.exe
 ```
 
-注意：WinRust 的自动更新在原项目发新版本时会把已安装的 `rs.exe` 换回原版，需要重新替换。
+注意：WinRust 的自动更新在原项目发新版本时会把已安装的 `rs.exe` 换回原版，需要重新替换；任务栏 `topbar.exe` 同理（`cargo build --release -p topbar`）。

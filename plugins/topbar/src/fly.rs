@@ -499,7 +499,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.extend(rows.iter().enumerate().map(|(i, &(t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8))));
             // after the rows: the × wins over the row it sits on
             MITEMS.with_borrow(|m| {
-                let closable = rows.iter().enumerate().filter(|(i, _)| m.get(*i).is_some_and(|it| it.close));
+                let closable = rows.iter().enumerate().filter(|(i, _)| m.get(*i).is_some_and(|it| it.close || it.pin.is_some()));
                 v.extend(closable.map(|(i, &(t, b))| (close_box(w, t, b), Act::MenuClose(i as u8))));
             });
             v
@@ -559,14 +559,19 @@ pub struct MItem {
     pub danger: bool,
     pub sep: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
+    pub pin: Option<bool>, // a file's row: a pin at its right end (Some(true): pinned) pins or unpins it, through the same callback as the ×
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false }
+        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false, pin: None }
     }
     pub fn closable(mut self) -> Self {
         self.close = true;
+        self
+    }
+    pub fn pinnable(mut self, pinned: bool) -> Self {
+        self.pin = Some(pinned);
         self
     }
     pub fn hint(mut self, h: impl Into<std::borrow::Cow<'static, str>>) -> Self {
@@ -1668,9 +1673,12 @@ unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], hot: &dyn Fn(Act) -> bool, 
             }
             let mut rx = rc.right - sc(12);
             if let Some(&(xr, xa)) = rs.iter().find(|(_, b)| *b == Act::MenuClose(i)) {
-                if lit {
+                let pinned = it.pin == Some(true);
+                if lit || pinned {
                     SelectObject(dc, f_gs);
-                    text(dc, "\u{E711}", xr, if hot(xa) { rgb(255, 255, 255) } else { mix(rgb(255, 255, 255), pal().accent, 0.35) }, DT_CENTER);
+                    let glyph = match it.pin { Some(true) if hot(xa) => "\u{E77A}", Some(true) => "\u{E840}", Some(false) => "\u{E718}", None => "\u{E711}" };
+                    let col = if !lit { pal().accent } else if hot(xa) { rgb(255, 255, 255) } else { mix(rgb(255, 255, 255), pal().accent, 0.35) };
+                    text(dc, glyph, xr, col, DT_CENTER);
                 }
                 rx = xr.left - sc(6);
             }
