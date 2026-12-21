@@ -28,7 +28,13 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
         put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
         let mut fi: SHFILEINFOW = std::mem::zeroed();
-        let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+        // the system image list; two Commander panes asking at the same moment can get none, so ask again
+        let mut il = 0;
+        for _ in 0..20 {
+            il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+            if il != 0 { break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
         put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
         if desk() {
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
@@ -127,6 +133,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => map_drive_dialog(h),
             20 if let Some(key) = ui::nav_path(lp as usize).and_then(|p| p.to_str().and_then(|s| s.strip_prefix(recent::PREFIX)).map(str::to_string)) => recent::show(h, &key),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
+            24 => theme::toggle(h),
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
             _ => {}

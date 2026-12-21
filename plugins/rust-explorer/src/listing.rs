@@ -423,7 +423,7 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 pub(super) fn load(h: HWND, dir: PathBuf) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
-    if !desk() { ui::set_search(None); } // a folder again: the pill shows its path, and rows group again
+    if !desk() { ui::set_search(None); recent::left_starred(); } // a folder again: the pill shows its path, and rows group again
     let Some(mut rows) = rows_of(&dir) else { return };
     if !desk() { recent::note_visit(&dir); ui::nav_refresh_pins(); } // counts towards the left pane's "Frequent" (redrawn only when its rows change)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden

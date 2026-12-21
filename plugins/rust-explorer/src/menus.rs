@@ -159,6 +159,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
+        reuse(MENU_STAR, "\u{E734}");
         menu::sep(m);
         if single {
             add(MENU_PROPERTIES, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容"));
@@ -188,6 +189,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景"))); } }
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
+    let starred = !paths.is_empty() && paths.iter().all(|p| recent::is_starred(p));
+    if !paths.is_empty() && !in_zip() { extra.push((MENU_STAR, if starred { "从快速访问的「最近」移除" } else { "固定到快速访问的「最近」" })); }
     if !paths.is_empty() && !in_zip() && paths.iter().all(|p| p.is_file() && peek::is_picture(p)) {
         extra.push((MENU_RESIZE, t!("Изменить размер изображений", "Resize pictures", zh: "调整图片大小", tw: "調整圖片大小")));
     }
@@ -240,6 +243,10 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_PS_ADMIN)) => open_admin(h, here, true),
         Ok(sh::MenuChoice::Custom(MENU_CODE)) => open_code(&paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
+        Ok(sh::MenuChoice::Custom(MENU_STAR)) => match recent::set_starred(paths, !starred) {
+            Ok(()) => recent::starred_changed(h),
+            Err(e) => warn(h, &format!("无法保存「最近」：{e}")),
+        },
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => unsafe {
             let (list, ..) = selected();
             let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);

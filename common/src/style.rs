@@ -123,8 +123,18 @@ fn reload_manual_style() {
     store(Style::parse(&name.unwrap_or_default()));
 }
 
+static LOCAL: AtomicU8 = AtomicU8::new(u8::MAX); // a style for this process only (set_local), MAX = none
+
+/// Gives this process its own style, before style.txt and the Windows looks; None follows them again. Nothing is written
+/// and no other window is told (a file manager's own light / dark switch).
+pub fn set_local(s: Option<Style>) {
+    LOCAL.store(s.map_or(u8::MAX, |s| ALL.iter().position(|&v| v == s).unwrap_or(0) as u8), Relaxed);
+}
+
 /// The current style. The file is read again at most once a second, so a program that missed the broadcast still follows.
 pub fn style() -> Style {
+    let local = LOCAL.load(Relaxed);
+    if local != u8::MAX { return ALL[local as usize % ALL.len()]; }
     if let Some(look) = windows_looks::active() { return look.style; }
     if CUR.load(Relaxed) == u8::MAX || now_ms().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
         reload_manual_style();

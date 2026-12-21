@@ -2,13 +2,15 @@
 //! Started as `rust-commander.exe` (a copy of rust-explorer.exe under that name) or with `--dual`. The main thread owns the
 //! frame window; each pane is an ordinary rust-explorer window made a child of the frame and runs on its own thread, so
 //! its state (ST and the other thread_locals) is its own: tabs, ZIP, menus and the copier work in each pane as before.
-//! A splitter between the panes can be dragged (double-click: half and half); the pane with the keyboard has an accent
-//! frame. Keys: Tab = the other pane, F5 = copy the selection into the other pane's folder, F6 = move it there, F7 = new
+//! A splitter between the panes can be dragged (double-click: half and half); dragging the empty part of a pane's tab strip
+//! onto the other pane swaps the two. The pane with the keyboard has an accent frame. Keys: Tab = the other pane, F5 = copy the selection into the other pane's folder, F6 = move it there, F7 = new
 //! folder, F8 = delete to the Recycle Bin, Ctrl+U = swap the folders, Ctrl+R = reload (F5 copies here).
 
 use super::*;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicIsize, AtomicU32};
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{DragDetect, VK_ESCAPE};
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT};
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -17,6 +19,7 @@ static PANES: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
 static ACTIVE: AtomicU32 = AtomicU32::new(0); // 0 left, 1 right
 static RATIO: AtomicU32 = AtomicU32::new(500); // splitter position, per mille of the width
 static DRAG: AtomicBool = AtomicBool::new(false);
+static TARGET: AtomicU32 = AtomicU32::new(0); // a pane is dragged over the other: 1 left, 2 right is the one under it
 thread_local! { static SIDE: Cell<u8> = const { Cell::new(0) }; } // on a pane's thread: 1 left, 2 right
 
 /// pane <- anyone: wp 1 = take the keyboard focus, 2 = reload (a copy or move landed here)
@@ -153,10 +156,11 @@ pub unsafe fn key(msg: &MSG, pane: HWND) -> bool { unsafe {
     }
 }}
 
-pub unsafe fn on_msg(h: HWND, wp: WPARAM) { unsafe {
+pub unsafe fn on_msg(h: HWND, wp: WPARAM, lp: LPARAM) { unsafe {
     match wp {
         1 => { let l = ST.with_borrow(|st| st.list); if !l.is_null() { SetFocus(l); } frame_activate(h); }
         2 => reload(h),
+        3 => SIDE.set(lp as u8), // the panes changed places: this one now keeps its folder as that side's
         _ => {}
     }
 }}
@@ -170,6 +174,56 @@ pub fn on_destroy() {
         let f = dir_file(side);
         let _ = fs::create_dir_all(f.parent().unwrap_or(&f));
         let _ = fs::write(f, dir.to_string_lossy().as_bytes());
+    }
+}
+
+/// A press on the empty part of a pane's tab strip: dragged onto the other pane, the two panes change places (folders,
+/// tabs and widths go with them). true = it was a drag, handled here.
+pub unsafe fn drag_pane(chrome: HWND, x: i32, y: i32) -> bool { unsafe {
+    if !on() { return false; }
+    let me = pane_of(chrome);
+    let Some(other) = partner(me) else { return false };
+    let mut pt = POINT { x, y };
+    ClientToScreen(chrome, &mut pt);
+    if DragDetect(chrome, pt) == 0 { return false; }
+    let f = FRAME.load(Relaxed) as HWND;
+    SetCapture(chrome);
+    SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEALL));
+    let mut m: MSG = std::mem::zeroed();
+    let mut drop = false;
+    while GetCapture() == chrome && GetMessageW(&mut m, ptr::null_mut(), 0, 0) > 0 {
+        match m.message {
+            WM_LBUTTONUP => { drop = true; break; }
+            WM_KEYDOWN if m.wParam == VK_ESCAPE as usize => break,
+            WM_MOUSEMOVE => {
+                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEALL));
+                let mut c = POINT { x: 0, y: 0 };
+                GetCursorPos(&mut c);
+                let t = if pane_of(WindowFromPoint(c)) != other { 0 } else if PANES[0].load(Relaxed) as HWND == other { 1 } else { 2 };
+                if TARGET.swap(t, Relaxed) != t { InvalidateRect(f, ptr::null(), 1); }
+            }
+            _ => { DispatchMessageW(&m); }
+        }
+    }
+    if GetCapture() == chrome { ReleaseCapture(); }
+    let hit = TARGET.swap(0, Relaxed) != 0;
+    InvalidateRect(f, ptr::null(), 1);
+    if drop && hit { swap_panes(); }
+    true
+}}
+
+/// The panes change sides: the window handles, which side saves which folder, the width and the accent.
+fn swap_panes() {
+    let (l, r) = (PANES[0].load(Relaxed), PANES[1].load(Relaxed));
+    if l == 0 || r == 0 { return; }
+    PANES[0].store(r, Relaxed);
+    PANES[1].store(l, Relaxed);
+    RATIO.store(1000 - RATIO.load(Relaxed), Relaxed);
+    ACTIVE.store(1 - ACTIVE.load(Relaxed), Relaxed);
+    unsafe {
+        PostMessageW(r as HWND, WM_DUAL, 3, 1);
+        PostMessageW(l as HWND, WM_DUAL, 3, 2);
+        PostMessageW(FRAME.load(Relaxed) as HWND, WM_RELAYOUT, 0, 0);
     }
 }
 
@@ -207,7 +261,7 @@ unsafe fn layout(f: HWND) { unsafe {
 fn in_gap(f: HWND, x: i32) -> bool {
     let mut rc: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(f, &mut rc) };
-    (x - split_x(rc.right)).abs() <= gap() / 2 + edge() + ui::sc(2)
+    (x - split_x(rc.right)).abs() <= gap() / 2 + edge() + ui::sc(4)
 }
 
 unsafe extern "system" fn frame_proc(f: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
@@ -230,6 +284,10 @@ unsafe extern "system" fn frame_proc(f: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             let ring = RECT { left: a.left - e, top: a.top - e, right: a.right + e, bottom: a.bottom + e };
             let br = CreateSolidBrush(pal.accent);
             FillRect(dc, &ring, br);
+            if let t @ 1..=2 = TARGET.load(Relaxed) { // a pane dragged over the other: that one is framed too
+                let o = &rs[t as usize - 1];
+                FillRect(dc, &RECT { left: o.left - e, top: o.top - e, right: o.right + e, bottom: o.bottom + e }, br);
+            }
             DeleteObject(br as _);
             // the splitter: a thin line in the middle of the gap
             let sx = split_x(rc.right);
@@ -293,6 +351,7 @@ unsafe extern "system" fn frame_proc(f: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             0
         }
         WM_DESTROY => { PostQuitMessage(0); 0 }
+        m if m == winrust_common::style::msg() => { ui::dark_title(f); InvalidateRect(f, ptr::null(), 1); 0 }
         _ => DefWindowProcW(f, m, wp, lp),
     }
 }}
@@ -364,6 +423,10 @@ pub unsafe fn run(inst: HINSTANCE) { unsafe {
     }
     SetWindowPlacement(f, &wpl);
     SetTimer(f, 1, 150, None);
+    // the system image list is made once per process: made here, the two panes never race for it (a pane without one
+    // showed no icons at all)
+    let mut fi: windows_sys::Win32::UI::Shell::SHFILEINFOW = std::mem::zeroed();
+    windows_sys::Win32::UI::Shell::SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<windows_sys::Win32::UI::Shell::SHFILEINFOW>() as u32, windows_sys::Win32::UI::Shell::SHGFI_SYSICONINDEX | windows_sys::Win32::UI::Shell::SHGFI_SMALLICON);
     for side in [1u8, 2] { let fr = f as isize; std::thread::spawn(move || pane_thread(side, fr)); }
     // the colour picker (Win+Shift+C) lives in a resident `--toys` process: make sure one runs
     if FindWindowW(w("RustToys").as_ptr(), ptr::null()).is_null() && let Ok(exe) = env::current_exe() {

@@ -54,6 +54,7 @@ mod edits;
 mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
 mod recent; // the left pane's "Frequent" folders and "Recent files" by kind
+mod theme; // the light / dark button of the toolbar: this program's own choice
 mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
 mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
 mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
@@ -173,7 +174,8 @@ const MENU_LOCATION: u32 = 0x9019;
 const MENU_LOCKS: u32 = 0x9020; // who is using this (locksmith.rs)
 const MENU_RESIZE: u32 = 0x9021; // resize pictures (resize.rs)
 const MENU_BULK_RENAME: u32 = 0x9022;
-const MENU_MANAGE: u32 = 0x9024; // rename many (renamer.rs)
+const MENU_MANAGE: u32 = 0x9024;
+const MENU_STAR: u32 = 0x9025; // pin to / unpin from "最近" in Quick access (recent.rs) // rename many (renamer.rs)
 
 
 #[cfg(test)]
@@ -1983,7 +1985,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 PostMessageW(h, WM_TAB, Box::into_raw(Box::new(String::from_utf16_lossy(&s))) as usize, 0);
                 1
             }
-            dual::WM_DUAL => { dual::on_msg(h, wp); 0 }
+            dual::WM_DUAL => { dual::on_msg(h, wp, lp); 0 }
             dual::WM_DUAL_GO => {
                 let s = Box::from_raw(wp as *mut String);
                 load(h, PathBuf::from(s.trim_end_matches('\0')));
@@ -2176,6 +2178,7 @@ fn main() {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }
     dual::init();
+    theme::init();
     {
         let a: Vec<String> = env::args().skip(1).collect();
         let has = |s: &str| a.iter().any(|x| x == s);

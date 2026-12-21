@@ -105,6 +105,7 @@ pub fn recent_files() -> Vec<(PathBuf, u64)> {
 
 /// A "Recent files" row of the pane was clicked: its files in the list, newest first.
 pub fn show(h: HWND, key: &str) {
+    if key == "starred" { return show_starred(h); }
     let Some(kind) = KINDS.iter().find(|k| k.0 == key) else { return };
     let rows: Vec<Row> = recent_files().into_iter()
         .filter(|(p, _)| key == "all" || kind_of(p) == key)
@@ -119,6 +120,7 @@ pub fn show(h: HWND, key: &str) {
     let q = format!("最近文件 · {}", kind.1);
     let title = format!("{q} - {} 个（按打开时间）", rows.len());
     show_hits(h, rows, &title, &q);
+    SHOWING.set(false);
 }
 
 #[cfg(test)]
@@ -144,3 +146,47 @@ mod tests {
         assert_eq!(v[0].2, PathBuf::from("C:\\a b"));
     }
 }
+
+// ---------- "最近" in Quick access: files and folders the user pinned there from the right-click menu ----------
+
+fn starred_file() -> PathBuf { place_file().with_file_name("starred.txt") }
+
+thread_local! {
+    static SHOWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; // the list shows the pinned items now
+}
+
+/// The pinned paths, the latest pinned first.
+pub fn starred() -> Vec<PathBuf> {
+    fs::read_to_string(starred_file()).unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(PathBuf::from).collect()
+}
+
+pub fn is_starred(p: &Path) -> bool { starred().iter().any(|s| pins::same_path(s, p)) }
+
+/// Pins (`on`) or unpins every one of `paths`.
+pub fn set_starred(paths: &[PathBuf], on: bool) -> std::io::Result<()> {
+    let _g = LOCK.lock();
+    let mut v: Vec<PathBuf> = starred().into_iter().filter(|s| !paths.iter().any(|p| pins::same_path(s, p))).collect();
+    if on { v.splice(0..0, paths.iter().cloned()); }
+    let f = starred_file();
+    if let Some(d) = f.parent() { fs::create_dir_all(d)?; }
+    fs::write(f, v.iter().map(|p| format!("{}\n", p.display())).collect::<String>())
+}
+
+/// The "最近" row of Quick access: the pinned items in the list (missing ones left out, still kept in the file).
+pub fn show_starred(h: HWND) {
+    let rows: Vec<Row> = starred().into_iter().filter_map(|p| {
+        let m = fs::metadata(&p).ok()?;
+        Some(row(p.to_string_lossy().into_owned(), Some(&m)))
+    }).collect();
+    let q = "最近".to_string();
+    let title = format!("最近 - {} 个（右键可移除）", rows.len());
+    show_hits(h, rows, &title, &q);
+    SHOWING.set(true);
+}
+
+/// After pinning or unpinning: the list follows when it shows the pinned items.
+pub fn starred_changed(h: HWND) {
+    if SHOWING.get() && ui::searching() { show_starred(h); }
+}
+
+pub fn left_starred() { SHOWING.set(false); }
