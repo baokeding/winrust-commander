@@ -76,7 +76,7 @@ fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_igno
 /// and the folder menu can switch grouping on everywhere (or off in Downloads).
 pub(super) fn group_on(dir: &Path) -> bool {
     if cfg!(test) || desk() || this_pc(dir) || ui::searching() { return false; }
-    if sh::is_portable(&dir.to_path_buf()) { return false; }
+    if sh::is_portable(&dir.to_path_buf()) || net::is_net(dir) { return false; }
     if is_downloads(dir) { !group_off_marker().exists() } else { group_marker().exists() }
 }
 
@@ -280,6 +280,11 @@ pub(super) fn date_text(ft: u64) -> String {
 pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
     if this_pc(dir) { return Some(ui::drive_rows()); }
     let grouped = group_on(dir);
+    if net::is_net(dir) { // Network: computers, then a computer's shares, all folders
+        let mut rows: Vec<Row> = net::rows(dir)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        sort_rows(&mut rows, 0, true, false);
+        return Some(rows);
+    }
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), false);
@@ -318,7 +323,7 @@ pub(super) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> { fs::meta
 // shortcut: network folders (a dead share would stall the window) and FAT drives (no folder times) still need F5
 pub(super) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let (list, dir, paths) = selected();
-    if ui::searching() || this_pc(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
+    if ui::searching() || virtual_place(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
     let root: PathBuf = dir.components().take(2).collect();
     if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
     if changed_at(&dir) == SEEN_CHANGE.get() { return; }
@@ -421,6 +426,7 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 }
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
+    let dir = net::real(&dir).unwrap_or(dir); // a share under Network: its real \\PC\share path
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() { ui::set_search(None); recent::left_starred(); } // a folder again: the pill shows its path, and rows group again
@@ -518,7 +524,7 @@ pub(super) fn reload(h: HWND) { load(h, cur_dir()); }
 pub(super) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
     ST.with_borrow(|st| {
         // Drive roots are destinations, not ordinary rows you can cut, rename or delete.
-        if this_pc(&st.dir) && !ui::searching() { return (st.list, st.dir.clone(), Vec::new()); }
+        if virtual_place(&st.dir) && !ui::searching() { return (st.list, st.dir.clone(), Vec::new()); }
         let (mut sel, mut i) = (vec![], -1isize);
         loop {
             i = put(st.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);

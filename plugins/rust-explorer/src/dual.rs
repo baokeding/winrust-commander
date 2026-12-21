@@ -93,7 +93,7 @@ unsafe fn transfer(h: HWND, mv: bool) { unsafe {
     let (_, dir, paths) = selected();
     if paths.is_empty() { return; }
     let Some(p) = partner(h) else { return };
-    let Some(to) = partner_dir(p).filter(|d| !this_pc(d) && zipx::split_zip(d).is_none()) else {
+    let Some(to) = partner_dir(p).filter(|d| !virtual_place(d) && zipx::split_zip(d).is_none()) else {
         warn(h, t!("Во второй панели нет папки для копирования", "The other pane shows no folder to copy into", zh: "另一栏当前不是可写入的文件夹", tw: "另一欄目前不是可寫入的資料夾"));
         return;
     };
@@ -131,7 +131,7 @@ pub unsafe fn key(msg: &MSG, pane: HWND) -> bool { unsafe {
         0x75 if plain => { if first { transfer(h, true); } true }  // F6 move
         0x76 if plain => { // F7 new folder, its name box open
             let dir = cur_dir();
-            if first && !this_pc(&dir) && !in_zip() {
+            if first && !virtual_place(&dir) && !in_zip() {
                 let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true);
                 reload(h);
                 rename_new(made);

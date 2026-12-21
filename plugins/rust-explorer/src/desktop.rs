@@ -176,6 +176,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let new = CreatePopupMenu();
     menu::item(new, 1, "\u{E8F4}", t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), false);
     menu::item(new, 2, "\u{E8A5}", t!("Новый текстовый файл", "New text file", ja: "新しいテキスト ドキュメント", pt: "Novo arquivo de texto", zh: "新建文本文件", es: "Nuevo archivo de texto", de: "Neue Textdatei", fr: "Nouveau fichier texte", tr: "Yeni metin dosyası", tw: "新增文字檔"), false);
+    menu::item(new, 45, "\u{E7C3}", t!("Документ Microsoft Word", "Microsoft Word document", ja: "Microsoft Word 文書", pt: "Documento do Microsoft Word", zh: "Word 文档", es: "Documento de Microsoft Word", de: "Microsoft Word-Dokument", fr: "Document Microsoft Word", tr: "Microsoft Word Belgesi", tw: "Word 文件"), false);
     menu::submenu(m, "\u{E710}", t!("Создать", "New", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增"), new);
     if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); } else { menu::item_off(m, 3, "\u{E77F}", paste_lbl); }
     if console_dir(&cur_dir()) {
@@ -271,8 +272,10 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             let drive: String = dir.to_string_lossy().chars().take(2).collect();
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
-        1 | 2 => {
-            let made = if id == 1 { new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true) }
+        1 | 2 | 45 => {
+            // .docx: empty, as Explorer's own "New > Word document" makes it (Office's ShellNew template is 0 bytes too); Word opens it as a blank page
+            let made = if id == 45 { new_entry(&dir, t!("Новый документ Microsoft Word.docx", "New Microsoft Word Document.docx", ja: "新規 Microsoft Word 文書.docx", pt: "Novo Documento do Microsoft Word.docx", zh: "新建 Microsoft Word 文档.docx", es: "Nuevo Documento de Microsoft Word.docx", de: "Neues Microsoft Word-Dokument.docx", fr: "Nouveau Document Microsoft Word.docx", tr: "Yeni Microsoft Word Belgesi.docx", tw: "新增 Microsoft Word 文件.docx"), false) }
+                else if id == 1 { new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true) }
                 else { new_entry(&dir, t!("Новый текстовый документ.txt", "New text document.txt", ja: "新しいテキスト ドキュメント.txt", pt: "Novo documento de texto.txt", zh: "新建文本文档.txt", es: "Nuevo documento de texto.txt", de: "Neues Textdokument.txt", fr: "Nouveau document texte.txt", tr: "Yeni metin belgesi.txt", tw: "新增文字文件.txt"), false) };
             reload(h);
             rename_new(made);

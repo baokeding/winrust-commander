@@ -56,6 +56,8 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
+        // only text or a picture on the clipboard: Ctrl+V does nothing, as in Explorer, not a "FORMATETC" error box
+        if !sh::can_paste() { return; }
         match sh::paste_items(h, dir) {
             sh::Outcome::Done => record_unsupported(), // shell items / virtual files: no paths to undo
             sh::Outcome::Cancelled => {}

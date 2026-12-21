@@ -121,8 +121,8 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let (list, dir, paths) = selected();
                 match wp {
                     10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
-                    12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
-                    13 if !this_pc(&dir) && !in_zip() => {
+                    12 if !virtual_place(&dir) => { paste(h, &dir); reload(h); }
+                    13 if !virtual_place(&dir) && !in_zip() => {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
                     }
@@ -336,7 +336,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
                     // Space / Ctrl+Space: Peek, the file in a window of its own (Enter there opens it in its app)
                     0x20 if !desk() => if let Some(p) = paths.first() { peek::toggle(h, p.clone()); },
-                    0x71 if !this_pc(&dir) && !in_zip() => {
+                    0x71 if !virtual_place(&dir) && !in_zip() => {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
                         return 0; // a reload would close the box
@@ -364,8 +364,8 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
                         return 0;
                     }
-                    0x56 if ctrl && !this_pc(&dir) => paste(h, &dir),
-                    0x2D if shift && !ctrl && !this_pc(&dir) => paste(h, &dir), // Shift+Insert: paste (#670)
+                    0x56 if ctrl && !virtual_place(&dir) => paste(h, &dir),
+                    0x2D if shift && !ctrl && !virtual_place(&dir) => paste(h, &dir), // Shift+Insert: paste (#670)
                     // Ctrl+N: another tab, like the + button; Ctrl+Shift+N (and Ctrl+N on the desktop, which has no tabs): a new
                     // folder with its name box open, as in Explorer
                     0x4E if ctrl && !shift && !desk() && !this_pc(&dir) => tab_new(),

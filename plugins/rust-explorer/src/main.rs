@@ -54,6 +54,7 @@ mod edits;
 mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
 mod recent; // the left pane's "Frequent" folders and "Recent files" by kind
+mod net; // "Network" in the left pane: the computers on the LAN and their shared folders
 mod theme; // the light / dark button of the toolbar: this program's own choice
 mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
 mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
@@ -1092,7 +1093,7 @@ mod sh {
                 unsafe { ScreenToClient(nav as _, &mut p) };
                 let hit = super::ui::nav_at(p.y);
                 super::ui::nav_hot(hit.as_ref().map_or(-1, |h| h.0 as i32));
-                return hit.map(|h| h.1).filter(|p| !super::this_pc(p) && !p.to_string_lossy().starts_with("::")); // not "Recent files" or "Map drive"
+                return hit.map(|h| h.1).filter(|p| !super::virtual_place(p) && !p.to_string_lossy().starts_with("::")); // not "Recent files" or "Map drive"
             }
             let list = super::ST.with_borrow(|st| st.list);
             unsafe { ScreenToClient(list, &mut p) };
@@ -1106,7 +1107,7 @@ mod sh {
             if super::in_zip() { return None; } // nothing can be dropped into an archive
             row.or_else(|| {
                 let dir = super::cur_dir();
-                (!super::this_pc(&dir)).then_some(dir)
+                (!super::virtual_place(&dir)).then_some(dir)
             })
         }
 

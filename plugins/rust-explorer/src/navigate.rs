@@ -114,6 +114,9 @@ pub(super) fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(u
 
 pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
 
+/// A place that is not a folder on disk (This PC, Network and a computer in it): nothing can be pasted or made there.
+pub(super) fn virtual_place(path: &Path) -> bool { this_pc(path) || net::is_net(path) }
+
 pub(super) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC") }
 
 pub(super) fn address_text(path: &Path) -> String {
@@ -126,6 +129,7 @@ pub(super) fn window_target() -> (PathBuf, Option<String>) {
 }
 
 pub(super) fn up_target(path: &Path) -> Option<PathBuf> {
+    if let Some(pc) = net::up_from_share(path) { return Some(pc); } // a share's root: up to the computer's shares
     path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
         .or_else(|| path.has_root().then(|| THIS_PC.into()))
 }

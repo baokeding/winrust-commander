@@ -65,6 +65,12 @@ pub fn note_visit(dir: &Path) {
 }
 
 /// The folders for the pane, best first, leaving out `skip` (the pins and Home) and folders that are gone.
+/// The network folders visited before (\\PC\share\...): the Network place lists their computers.
+pub fn visited_unc() -> Vec<String> {
+    let v = { let _g = LOCK.lock(); parse(&fs::read_to_string(visits_file()).unwrap_or_default()) };
+    v.into_iter().map(|e| e.2.to_string_lossy().into_owned()).filter(|s| s.starts_with(r"\\")).collect()
+}
+
 pub fn frequent(skip: &[PathBuf]) -> Vec<PathBuf> {
     let v = { let _g = LOCK.lock(); parse(&fs::read_to_string(visits_file()).unwrap_or_default()) };
     let t = now();
