@@ -64,6 +64,7 @@ members = [
     "plugins/rust-settings",
     "plugins/wintools",
     "plugins/oxid-settings",
+    "plugins/notes",
     "tools/winrust-sign",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is

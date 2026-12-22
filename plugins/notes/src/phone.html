@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><title>{title}</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--side:#f3f3f3;--ink:#1f1f1f;--dim:#777;--line:#0002;--hot:#0067c0}
+@media(prefers-color-scheme:dark){:root{--bg:#1f1f1f;--side:#2a2a2a;--ink:#eee;--dim:#999;--line:#fff2;--hot:#4cc2ff}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,'PingFang SC','Microsoft YaHei UI',sans-serif}
+header{position:sticky;top:0;z-index:1;display:flex;gap:4px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--side);border-bottom:1px solid var(--line)}
+button{min-width:44px;height:44px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:18px}
+button:active{background:var(--line)}
+#q{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;padding:0 12px}
+#rows div{padding:12px 16px;border-bottom:1px solid var(--line);overflow:hidden}
+#rows b,#rows span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rows span{color:var(--dim);font-size:14px}
+#state{flex:1;text-align:center;color:var(--dim);font-size:13px;line-height:1.3}
+#doc{min-height:70vh;padding:16px 16px 40vh;outline:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#doc p,#doc h2{margin:0;min-height:1.6em}#doc h2{font-size:1.4em}#doc ul,#doc ol{margin:0;padding-left:1.6em;white-space:normal}#doc li{white-space:pre-wrap}
+#doc img{max-width:100%;height:auto}#doc a{color:var(--hot)}
+#doc table{display:block;overflow-x:auto;border-collapse:collapse;white-space:normal}#doc td{min-width:5em;height:2em;border:1px solid var(--line);padding:3px 8px;white-space:pre-wrap}
+#bar{position:sticky;top:calc(61px + env(safe-area-inset-top));display:flex;overflow-x:auto;background:var(--side);border-bottom:1px solid var(--line)}
+#bar button{flex:1 0 44px}
+nav{display:flex;background:var(--side);border-bottom:1px solid var(--line)}nav button{flex:1;border-radius:0;font-size:16px;color:var(--dim)}nav .on{color:var(--ink);box-shadow:inset 0 -2px var(--hot)}
+#rows .task{display:flex;gap:4px;align-items:center;padding:4px 8px}#rows .task>div{flex:1;min-width:0;border:0;padding:6px 0}#rows .task b{font-weight:400;white-space:normal}#rows .done b{color:var(--dim)}#rows .late span{color:#d13438}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;width:min(92vw,420px);padding:16px}dialog input{width:100%;height:44px;margin:6px 0;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;padding:0 10px}dialog p{margin:4px 0;color:var(--dim);font-size:14px}dialog div{display:flex}dialog div button{flex:1;font-size:16px}
+#grid{display:flex;background:var(--side);border-bottom:1px solid var(--line)}#grid button{flex:1;font-size:14px}
+</style></head>
+<body data-saved="{saved}" data-saving="{saving}" data-failed="{failed}" data-clash="{clash}" data-remove="{remove}" data-offline="{offline}" data-dropt="{dropt}" data-none="{none}">
+<main id="home"><header><input id="q" type="search" placeholder="{search}"><button id="add">＋</button></header><nav><button id="tn" class="on">{title}</button><button id="tt">{tasks}</button></nav><div id="rows"></div></main>
+<main id="edit" hidden><header><button id="back">‹</button><div id="state"></div><button id="del">🗑</button></header>
+<div id="bar"><button data-c="bold"><b>B</b></button><button data-c="h2">H</button><button data-c="insertUnorderedList">•</button><button data-c="insertOrderedList">1.</button><button data-c="check">☐</button><button data-c="due">⏰</button><button data-c="table">▦</button><button data-c="tidy">⚡</button><button data-c="pic">🖼</button><button data-c="undo">↶</button></div>
+<div id="grid" hidden><button data-g="r+">{rowadd}</button><button data-g="c+">{coladd}</button><button data-g="r-">{rowdel}</button><button data-g="c-">{coldel}</button></div>
+<div id="doc" contenteditable="true"></div><input id="file" type="file" accept="image/*" multiple hidden></main>
+<dialog id="ask"><form method="dialog"><input id="words" autocomplete="off" placeholder="{newtask}"><p>{when}</p><input id="due" type="datetime-local"><p>{pcnote}</p><div><button value="none" formnovalidate>{nodue}</button><button value="" formnovalidate>{cancel}</button><button value="ok"><b>{ok}</b></button></div></form></dialog>
+<script src="app.js"></script></body></html>

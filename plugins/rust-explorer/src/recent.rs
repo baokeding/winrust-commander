@@ -111,6 +111,10 @@ pub fn recent_files() -> Vec<(PathBuf, u64)> {
 
 /// A "Recent files" row of the pane was clicked: its files in the list, newest first.
 pub fn show(h: HWND, key: &str) {
+    if key == "notes" { // not a list: the notes window
+        if notes_exe().is_none() { warn(h, t!("Рядом с программой нет winrust-notes.exe", "winrust-notes.exe is not beside this program", zh: "程序文件夹里缺少 winrust-notes.exe", tw: "程式資料夾裡缺少 winrust-notes.exe")); }
+        return open_notes(&[]);
+    }
     if key == "starred" { return show_starred(h); }
     let Some(kind) = KINDS.iter().find(|k| k.0 == key) else { return };
     let rows: Vec<Row> = recent_files().into_iter()

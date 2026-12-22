@@ -1247,7 +1247,7 @@ thread_local! {
     static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
 }
 
-const FIRST_PIN: usize = 3; // after the Quick access heading, "最近" (recent.rs) and Home
+const FIRST_PIN: usize = 4; // after the Quick access heading, "最近" (recent.rs), the notes and Home
 
 fn is_pin(i: usize) -> bool {
     (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
@@ -1448,7 +1448,8 @@ pub fn nav_init(h: HWND) {
     let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
     let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
     let star = NavItem { title: "最近".into(), path: PathBuf::from(format!("{}starred", crate::recent::PREFIX)), glyph: "\u{E734}", cap: None };
-    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스")), star, NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
+    let notes = NavItem { title: t!("Заметки", "Notes", ja: "ノート", zh: "笔记", tw: "筆記", ko: "메모").into(), path: PathBuf::from(format!("{}notes", crate::recent::PREFIX)), glyph: "\u{E70B}", cap: None };
+    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스")), star, notes, NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
     let rows = pin_rows();
     let pin_count = rows.len();
     v.extend(rows);

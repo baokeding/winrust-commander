@@ -9,6 +9,15 @@ pub(super) fn tool(name: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// winrust-notes, installed beside this program.
+pub(super) fn notes_exe() -> Option<PathBuf> { env::current_exe().ok().map(|p| p.with_file_name("winrust-notes.exe")).filter(|p| p.is_file()) }
+
+pub(super) fn open_notes(args: &[&std::ffi::OsStr]) {
+    if let Some(exe) = notes_exe() { let _ = std::process::Command::new(exe).args(args).spawn(); }
+}
+
+pub(super) fn is_note(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().ends_with(".note.html")) }
+
 /// Same list as photoview's EXTS.
 /// Windows' "single-click to open an item" folder option (#139): a click opens, a click on empty space goes up.
 pub(super) fn single_click() -> bool {
@@ -143,6 +152,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { note_recent(&p); let _ = std::process::Command::new(exe).arg(&p).spawn(); }
+    else if is_note(&p) && notes_exe().is_some() { note_recent(&p); open_notes(&[p.as_os_str()]); } // elsewhere it opens in the browser
     else {
         note_recent(&p);
         // like Explorer: the exe starts in its own folder (games look for files next to it)

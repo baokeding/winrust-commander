@@ -25,12 +25,14 @@
 | 打开所在文件夹 | 搜索结果和最近文件列表里，右键「打开所在文件夹」：本栏跳到文件所在文件夹并选中它 | `menus.rs` 的 `MENU_FOLDER` |
 | 粘贴文字不再报错 | 剪贴板里只有文字或图片时 Ctrl+V 不做任何事，不再弹「无效的 FORMATETC 结构」 | `actions.rs` 的 `paste` |
 | 任务栏右键固定文件（类似跳转列表） | 任务栏程序右键菜单上方列出「已固定」和「最近」文件（按默认打开程序或窗口标题匹配），悬停点图钉固定/取消，点文件直接打开；固定记录在 %APPDATA%\topbar-jump-pins.txt。Commander 打开文件时写入 Windows 最近记录 | `topbar/src/jump.rs`、`appmenu.rs`；`actions.rs` 的 `note_recent` |
+| 笔记（`winrust-notes.exe`） | 侧栏「笔记」、右键新建「笔记」、双击 `.note.html` 打开。原生 RichEdit 小窗口，不用浏览器内核，关窗即退出；可贴图片、网址、表格、勾选清单，自动保存。⚡ 一键整理排版（列表、编号、标题、空行、Tab 分隔的行变表格），表格可增删行列；「任务」页汇总所有笔记里的 ☐ 行，行内 `⏰2026-12-23 09:00` 就是提醒，由系统计划任务到点启动 `--remind` 弹窗，平时没有常驻进程。每条笔记是一个自带图片的 `.note.html`，任何浏览器都能看。手机访问默认关闭，打开后只在本机 Tailscale 地址上监听，凭二维码里的密钥进入 | `plugins/notes`；`actions.rs`、`desktop.rs`、`recent.rs`、`ui.rs` |
 | 多词搜索（类似 File+ / Everything） | 输入多个词、不分顺序；词可以出现在上级文件夹名里，但至少一个在文件名里 | `rust-search/src/main.rs`、`finding.rs` |
 
 ## 构建
 
 ```powershell
 cargo build --release -p rust-explorer          # target\release\rust-explorer.exe
+cargo build --release -p winrust-notes          # 笔记，和 rust-explorer.exe 放同一文件夹
 cd plugins\rust-search; cargo build --release   # 索引服务 rs.exe
 ```
 
