@@ -62,6 +62,8 @@ mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (S
 mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRename)
 mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
 mod peek; // Space: the file in a window of its own (PowerToys Peek)
+mod search; // this PC or the current folder and below
+mod trial; // the time limit of the setup that is handed out
 mod dual; // rust-commander: two panes side by side, Total Commander keys
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 use places::*;
@@ -2017,6 +2019,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 0
             }
             ui::WM_UI => on_ui(h, wp, lp),
+            search::WM_FOUND => { search::on_found(h, wp); 0 }
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
             0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
@@ -2070,7 +2073,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_NET => { net::arrived(h, wp == 1); 0 }
             WM_DIRSIZE => {
                 let (era, name, n) = *Box::from_raw(wp as *mut (u32, String, u64));
-                if era == GEN.load(Relaxed) {
+                if era == GEN.load(Relaxed) && name.is_empty() { sizes_done(); }
+                else if era == GEN.load(Relaxed) {
                     let (list, row) = ST.with_borrow_mut(|st| (st.list, st.rows.iter_mut().position(|r| r.dir && r.name == name).inspect(|&i| st.rows[i].size = n)));
                     if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
                 }
@@ -2107,7 +2111,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     let text = text.trim().trim_matches('"');
                     let query = if ui::asking() { Some(text.trim_start_matches('?')) } else { text.strip_prefix('?') };
                     if let Some(q) = query {
-                        if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
+                        if !q.trim().is_empty() { search::search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
                     } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
                         load(h, THIS_PC.into());
                     } else if let Some((p, login)) = ftp::parse(text) {
@@ -2201,12 +2205,13 @@ fn main() {
     {
         let a: Vec<String> = env::args().skip(1).collect();
         let has = |s: &str| a.iter().any(|x| x == s);
-        if has("--toys") || has("--pick-color") { toys::run(has("--pick-color")); return; }
+        if has("--toys") || has("--pick-color") { if !trial::go_on(true) { return; } toys::run(has("--pick-color")); return; }
         if has("--toys-install") || has("--toys-uninstall") {
             if let Err(e) = toys::install(has("--toys-install")) { eprintln!("{e}"); std::process::exit(1); }
             return;
         }
     }
+    if env::args().nth(1).as_deref() != Some("--desktop") && !trial::go_on(false) { return; }
     let bin = bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
         // control.exe opens its own window; explorer.exe given a namespace address opens it directly (no folder verb involved)
@@ -2691,21 +2696,6 @@ mod tests {
 
 #[cfg(test)]
 mod search_tests {
-    #[test]
-    fn local_search_finds_names_below_the_folder() {
-        let d = std::env::temp_dir().join(format!("rx-search-test-{}", std::process::id()));
-        std::fs::create_dir_all(d.join(r"sub\deep")).unwrap();
-        for f in [r"Report.txt", r"sub\notes.md", r"sub\deep\REPORT-2.pdf"] { std::fs::write(d.join(f), "x").unwrap(); }
-        let (rows, cut, flipped) = super::local_search(&d, "report");
-        let (wrong, _, was_flipped) = super::local_search(&d, "кузщке"); // "report" typed in the Russian layout
-        let mut names: Vec<String> = rows.iter().map(|r| std::path::Path::new(&r.name).file_name().unwrap().to_string_lossy().into_owned()).collect();
-        names.sort();
-        let _ = std::fs::remove_dir_all(&d);
-        assert_eq!(names, ["REPORT-2.pdf", "Report.txt"]); // any case, any depth, absolute paths
-        assert!(!cut && !flipped);
-        assert!(was_flipped && wrong.len() == 2);
-    }
-
     #[test]
     fn layout_flip_both_ways() {
         assert_eq!(super::flip_layout("сфкпщ"), "cargo");

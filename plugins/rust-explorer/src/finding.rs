@@ -22,51 +22,6 @@ pub(super) fn map_drive_dialog(h: HWND) {
     if unsafe { WNetConnectionDialog1W(&mut d) } == 0 { ui::nav_init(ui::nav_wnd()); ui::nav_dirty(); }
 }
 
-/// Asks the rust-search service of drive `d` (see plugins/rust-search): terms in, one path per line out.
-/// None = no service for that drive or no access (its pipe is admin-only unless started with --allow).
-pub(super) fn ask(d: char, q: &str) -> Option<String> {
-    use std::{fs::OpenOptions, io::{Read, Write}};
-    let mut p = OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\rs-search-{d}")).ok()?;
-    p.write_all(q.as_bytes()).ok()?;
-    let (mut out, mut chunk) = (Vec::new(), [0u8; 1 << 16]);
-    // the server ends its reply by hanging up, which surfaces as a read error: treat any error as EOF
-    while let Ok(n @ 1..) = p.read(&mut chunk) { out.extend_from_slice(&chunk[..n]); }
-    Some(String::from_utf8_lossy(&out).into_owned())
-}
-
-/// Fills the list with search hits from every drive's service. Rows hold absolute paths, so joining them
-/// onto the current dir still yields the right file. Blocks the UI for the duration of the query (fast).
-/// Never call with ST borrowed.
-pub(super) fn search(h: HWND, q: &str) {
-    let mut rows = vec![];
-    let mut more = String::new();
-    let mut indexed = false; // some drive had a rust-search service
-    for d in 'A'..='Z' {
-        let Some(reply) = ask(d, q) else { continue };
-        indexed = true;
-        for line in reply.lines() {
-            if line.starts_with("... ") { more = format!(", {}", line.trim_start_matches("... ")); continue; }
-            let m = fs::metadata(line).ok();
-            rows.push(row(line.to_string(), m.as_ref()));
-        }
-    }
-    if !indexed {
-        // no rust-search installed: look through the current folder and below instead
-        let (local, cut, flipped) = local_search(&cur_dir(), q);
-        if flipped { more = tf!(" для «{}»", " for \u{201C}{}\u{201D}", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", flip_layout(q)); } // typed in the wrong layout: shown what was meant
-        rows = local;
-        if cut { more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt"); }
-    }
-    let n = rows.len();
-    let where_ = if indexed { "" } else { t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde") };
-    let title = if n == 0 {
-        tf!("поиск: {} - ничего не найдено{}{}", "search: {} - nothing{}{}", ja: "検索: {} - 見つかりません{}{}", pt: "pesquisa: {} - nada encontrado{}{}", zh: "搜索：{} - 无结果{}{}", es: "búsqueda: {} - nada{}{}", de: "Suche: {} - nichts gefunden{}{}", fr: "recherche : {} — aucun résultat{}{}", tr: "arama: {} - sonuç yok{}{}", q, where_, "")
-    } else {
-        tf!("поиск: {} - совпадений: {}{}{}", "search: {} - {} hits{}{}", ja: "検索: {} - {} 件{}{}", pt: "pesquisa: {} - {} resultados{}{}", zh: "搜索：{} - {} 个结果{}{}", es: "búsqueda: {} - {} resultados{}{}", de: "Suche: {} - {} Treffer{}{}", fr: "recherche : {} — {} résultats{}{}", tr: "arama: {} - {} sonuç{}{}", q, n, where_, more)
-    };
-    show_hits(h, rows, &title, q);
-}
-
 /// Absolute-path rows in the list as a flat result (search hits, recent files): `q` in the address pill, `title` as the window text.
 pub(super) fn show_hits(h: HWND, rows: Vec<Row>, title: &str, q: &str) {
     let n = rows.len();
@@ -99,34 +54,6 @@ pub(super) fn flip_layout(q: &str) -> String {
     q.chars().map(|c| en.iter().position(|&x| x == c).map(|i| ru[i]).or_else(|| ru.iter().position(|&x| x == c).map(|i| en[i])).unwrap_or(c)).collect()
 }
 
-/// Files and folders under `dir` whose name contains `q` (any case), as rows with absolute names. Walks breadth-first and
-/// stops after LOCAL_MAX hits or LOCAL_MS so a search from C:\ cannot hang the window. The same walk also matches `q` typed
-/// in the other keyboard layout; those hits are used only when `q` itself found nothing.
-/// Returns (rows, stopped early, rows are for the other layout).
-/// shortcut: blocks the UI while it walks (up to LOCAL_MS); move to a thread if deeper searches are wanted.
-pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
-    const LOCAL_MAX: usize = 500;
-    const LOCAL_MS: u128 = 1500;
-    let (q, t0) = (q.to_lowercase(), std::time::Instant::now());
-    let alt = flip_layout(&q);
-    let (mut out, mut other, mut queue) = (vec![], vec![], std::collections::VecDeque::from([dir.to_path_buf()]));
-    let mut cut = false;
-    'walk: while let Some(d) = queue.pop_front() {
-        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
-            if out.len() >= LOCAL_MAX || t0.elapsed().as_millis() > LOCAL_MS { cut = true; break 'walk; }
-            let Ok(ft) = e.file_type() else { continue };
-            if ft.is_dir() && !ft.is_symlink() { queue.push_back(e.path()); } // no junction loops
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            let hit = |v: &mut Vec<Row>| v.push(row(e.path().to_string_lossy().into_owned(), e.metadata().ok().as_ref()));
-            // several words, any order: each in the name or in a folder below the start, at least one in the name
-            let below = e.path().strip_prefix(dir).map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
-            let all = |q: &str| { let t: Vec<&str> = q.split_whitespace().collect(); !t.is_empty() && t.iter().any(|t| name.contains(t)) && t.iter().all(|t| below.contains(t)) };
-            if all(&q) { hit(&mut out); } else if alt != q && other.len() < LOCAL_MAX && all(&alt) { hit(&mut other); }
-        }
-    }
-    if out.is_empty() && !other.is_empty() { (other, cut, true) } else { (out, cut, false) }
-}
-
 /// Drops all thumbnails and invalidates in-flight ones; call whenever the rows are replaced.
 pub(super) fn reset_thumbs() {
     GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -137,9 +64,40 @@ pub(super) fn reset_thumbs() {
     }
 }
 
-/// Walk in small batches. A fast SSD can otherwise drive hundreds of thousands
-/// of metadata operations just by pausing on Home. Share the budget across rows.
-fn tree_size(p: &Path, stale: impl Fn() -> bool, budget: &mut usize) -> Option<u64> {
+/// Keeps the folder sizes from eating a processor core: full speed for the first two seconds, enough for ordinary
+/// folders, then one part work to two parts rest.
+struct Pace { free: std::time::Duration, since: std::time::Instant }
+
+impl Pace {
+    fn new() -> Pace { Pace { free: std::time::Duration::from_secs(2), since: std::time::Instant::now() } }
+
+    fn step(&mut self) {
+        let worked = self.since.elapsed();
+        if worked.as_millis() < 10 { return; }
+        if self.free > worked { self.free -= worked; } else { std::thread::sleep((worked * 2).min(std::time::Duration::from_millis(250))); }
+        self.since = std::time::Instant::now();
+    }
+}
+
+/// Folder -> (its own write time, size, when it was counted). A reload or a way back need not walk everything again.
+type Sizes = std::collections::HashMap<PathBuf, (u64, u64, std::time::Instant)>;
+static SIZES: std::sync::Mutex<Option<Sizes>> = std::sync::Mutex::new(None);
+
+fn sizes<T>(f: impl FnOnce(&mut Sizes) -> T) -> T { f(SIZES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default()) }
+
+/// A size counted in the last ten minutes, while nothing appeared or vanished directly in the folder.
+fn known_size(p: &Path, time: u64) -> Option<u64> { sizes(|m| m.get(p).filter(|s| s.0 == time && s.2.elapsed().as_secs() < 600).map(|s| s.1)) }
+
+/// Before sorting by size: what was counted a moment ago is there at once.
+pub(super) fn fill_known_sizes(dir: &Path, rows: &mut [Row]) {
+    for r in rows.iter_mut().filter(|r| r.dir && !r.hdr) { if let Some(n) = known_size(&dir.join(&r.name), r.time) { r.size = n; } }
+}
+
+/// The user asked for a refresh: the folders in `dir` are counted again.
+pub(super) fn forget_sizes(dir: &Path) { sizes(|m| m.retain(|p, _| p.parent() != Some(dir))); }
+
+/// The size of everything under `p`; `pace` is called before each folder.
+fn tree_size(p: &Path, stale: impl Fn() -> bool, pace: &mut impl FnMut()) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
     struct Search(HANDLE);
@@ -159,14 +117,10 @@ fn tree_size(p: &Path, stale: impl Fn() -> bool, budget: &mut usize) -> Option<u
     let mut n = 0u64;
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     while let Some(mut path) = dirs.pop() {
-        if *budget == 0 {
-            std::thread::yield_now();
-            *budget = 32;
-        }
-        *budget -= 1;
+        pace();
         if stale() { return None; }
         path.extend([SEP, b'*' as u16, 0]); // \*
-        let h = unsafe { FindFirstFileExW(path.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, std::ptr::null(), 0) };
+        let h = unsafe { FindFirstFileExW(path.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, std::ptr::null(), FIND_FIRST_EX_LARGE_FETCH) };
         if h == INVALID_HANDLE_VALUE { continue; }
         let search = Search(h); // drop the search handle even on cancellation
         path.truncate(path.len() - 2);
@@ -191,15 +145,29 @@ fn tree_size(p: &Path, stale: impl Fn() -> bool, budget: &mut usize) -> Option<u
     Some(n)
 }
 
+/// All sizes are in: the list in their order, unless something is selected (it would sit on another row then).
+pub(super) fn sizes_done() {
+    let list = ST.with_borrow(|st| st.list);
+    if SORT_COL.load(Relaxed) != 3 || ui::searching() || put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize) >= 0 { return; }
+    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, 3, SORT_ASC.load(Relaxed)));
+    reset_thumbs();
+    put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
+}
+
 /// Fills the Size column of the folders in `dir` in the background, one folder at a time; a new listing stops it.
-/// shortcut: walks with read_dir (no MFT, no cache); a drive root or spinning HDD is skipped so navigating folders
+/// shortcut: walks the folders (no MFT); a drive root or spinning HDD is skipped so navigating folders
 /// does not saturate mechanical disks with recursive seeks.
-pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
-    if desk() || dir.parent().is_none() || names.is_empty() || virtual_place(&dir) || ftp::is(&dir) || sh::is_portable(&dir)
+pub(super) fn folder_sizes(h: HWND, dir: PathBuf) {
+    if SORT_COL.load(Relaxed) != 3 { return; } // only for a list sorted by size: nobody else looks at them
+    if desk() || dir.parent().is_none() || virtual_place(&dir) || ftp::is(&dir) || sh::is_portable(&dir)
         || dir.to_string_lossy().starts_with(r"\\") { return; }
-    static DIRSIZE_TX: std::sync::OnceLock<std::sync::mpsc::Sender<(u32, usize, PathBuf, Vec<String>)>> = std::sync::OnceLock::new();
+    let names: Vec<(String, u64)> = ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten())
+        .filter(|r| r.dir && !r.hdr && known_size(&dir.join(&r.name), r.time).is_none()).map(|r| (r.name.clone(), r.time)).collect());
+    if names.is_empty() { return; }
+    type Ask = (u32, usize, PathBuf, Vec<(String, u64)>);
+    static DIRSIZE_TX: std::sync::OnceLock<std::sync::mpsc::Sender<Ask>> = std::sync::OnceLock::new();
     let tx = DIRSIZE_TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(u32, usize, PathBuf, Vec<String>)>();
+        let (tx, rx) = std::sync::mpsc::channel::<Ask>();
         std::thread::spawn(move || {
             use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
             unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
@@ -208,10 +176,13 @@ pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
                 if stale() { continue; }
                 // Probing the volume can block. Keep it off the UI thread.
                 if jobs::seek_penalty(&dir) { continue; }
-                let mut budget = 32;
-                for name in names {
+                // only passing through: nothing to count
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let mut pace = Pace::new();
+                for (name, time) in names {
                     if stale() { break; }
-                    let Some(n) = tree_size(&dir.join(&name), stale, &mut budget) else { continue };
+                    let Some(n) = tree_size(&dir.join(&name), stale, &mut || pace.step()) else { continue };
+                    sizes(|m| { if m.len() > 5000 { m.clear(); } m.insert(dir.join(&name), (time, n, std::time::Instant::now())); });
                     if stale() { break; }
                     let reply = Box::into_raw(Box::new((era, name, n)));
                     if unsafe { PostMessageW(hw as HWND, WM_DIRSIZE, reply as usize, 0) } == 0 {
@@ -219,6 +190,9 @@ pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
                         break;
                     }
                 }
+                if stale() { continue; }
+                let end = Box::into_raw(Box::new((era, String::new(), 0u64))); // no name: all are in
+                if unsafe { PostMessageW(hw as HWND, WM_DIRSIZE, end as usize, 0) } == 0 { unsafe { drop(Box::from_raw(end)) }; }
             }
         });
         tx
@@ -227,23 +201,26 @@ pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
 }
 
 #[test]
-fn folder_sizes_yield_between_batches_and_drop_cancelled_totals() {
+fn folder_sizes_pause_at_each_folder_and_drop_cancelled_totals() {
     let root = env::temp_dir().join(format!("rx-totals-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let nested = root.join("音楽".repeat(100));
     fs::create_dir(&nested).unwrap();
     fs::write(root.join("a"), b"abc").unwrap();
     fs::write(nested.join("b"), b"de").unwrap();
-    let mut budget = 1;
-    let total = tree_size(&root, || false, &mut budget);
-    let remaining = budget;
+    let mut steps = 0;
+    let total = tree_size(&root, || false, &mut || steps += 1);
     let calls = std::cell::Cell::new(0);
-    let cancelled = tree_size(&root, || calls.replace(calls.get() + 1) > 2, &mut budget);
+    let cancelled = tree_size(&root, || calls.replace(calls.get() + 1) > 2, &mut || ());
     fs::remove_file(nested.join("b")).unwrap();
     fs::remove_file(root.join("a")).unwrap();
     fs::remove_dir(nested).unwrap();
-    fs::remove_dir(root).unwrap();
+    fs::remove_dir(&root).unwrap();
     assert_eq!(total, Some(5));
-    assert_eq!(remaining, 31);
+    assert_eq!(steps, 2);
+    sizes(|m| m.insert(root.clone(), (7, 5, std::time::Instant::now())));
+    assert_eq!((known_size(&root, 7), known_size(&root, 8)), (Some(5), None), "a folder that changed is counted again");
+    forget_sizes(root.parent().unwrap());
+    assert_eq!(known_size(&root, 7), None);
     assert_eq!(cancelled, None);
 }

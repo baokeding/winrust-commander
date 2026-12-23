@@ -37,6 +37,7 @@ const CMD_GLYPHS: [&str; 6] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "
 const TAB: i32 = 100; // + index
 const CLOSE: i32 = 200; // + index
 const CRUMB: i32 = 400; // + index: a part of the path in the address pill
+const SCOPE: i32 = 890; // + 1: this PC
 
 thread_local! {
     static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted
@@ -44,7 +45,7 @@ thread_local! {
 }
 
 /// The list shows search hits for `q` (None: a folder again); the pill says so instead of showing the path.
-pub fn set_search(q: Option<String>) { SEARCHING.set(q); }
+pub fn set_search(q: Option<String>) { crate::search::left(); SEARCHING.set(q); }
 pub fn searching() -> bool { SEARCHING.with_borrow(|query| query.is_some()) }
 
 thread_local! { static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -54,6 +55,8 @@ pub fn asking() -> bool { ASKING.get() }
 
 /// Folder of the path part `i` of the address pill.
 pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
+
+fn scope_at(l: &Layout, x: i32, y: i32) -> Option<bool> { scopes(&l.pill).iter().find(|s| inside(&s.0, x, y)).map(|s| s.1) }
 
 fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
 
@@ -489,7 +492,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let of = SelectObject(dc, f_big);
                 text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
                 SelectObject(dc, f_txt);
-                let msg = if SEARCHING.with_borrow(|s| s.is_some()) { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다") } else { t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다") };
+                let msg = if crate::search::walking() { t!("Поиск…", "Searching…", ja: "検索中…", pt: "Pesquisando…", zh: "正在搜索…", es: "Buscando…", de: "Suche läuft…", fr: "Recherche…", tr: "Aranıyor…", tw: "正在搜尋…") } else if SEARCHING.with_borrow(|s| s.is_some()) { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다") } else { t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다") };
                 let net = if SEARCHING.with_borrow(|s| s.is_some()) { None } else { crate::net::status(&cur_dir()) }; // still asking, or why there is nothing
                 text(dc, net.as_deref().unwrap_or(msg), rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);
@@ -572,7 +575,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             text(dc, &details, rc(x[1] + sc(10), r.top, x[2] - sc(8), r.bottom), dim, DT_LEFT);
             let kind = if drives { drive_text(&name, 2) } else if hit_of_search { p.parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()) } else { crate::net::kind_of(&at, &name).unwrap_or_else(|| type_text(&name, is_dir)) };
             text(dc, &kind, rc(x[2] + sc(10), r.top, x[3] - sc(8), r.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
-            if drives || !is_dir {
+            if drives || !is_dir || size > 0 {
                 let capacity = if drives { drive_text(&name, 3) } else { size_text(size) };
                 text(dc, &capacity, rc(x[3], r.top, x[3] + cw[3] - sc(14), r.bottom), dim, DT_RIGHT);
             }
@@ -915,6 +918,35 @@ fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     NONE
 }
 
+/// The switch at the right end of the pill while searching: this PC / current folder, as (place, this PC?, text). A narrow
+/// pill has room for the one in use only (a click changes it), a very narrow one for none.
+fn scopes(pill: &RECT) -> Vec<(RECT, bool, &'static str)> {
+    let wd = pill.right - pill.left;
+    if !(asking() || crate::search::query().is_some()) || wd < sc(200) { return vec![]; }
+    let mut v = vec![(true, t!("Компьютер", "This PC", ja: "PC", pt: "Computador", zh: "本机", es: "Equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bilgisayar", tw: "本機")),
+        (false, t!("Папка", "This folder", ja: "フォルダー", pt: "Esta pasta", zh: "当前文件夹", es: "Esta carpeta", de: "Dieser Ordner", fr: "Ce dossier", tr: "Bu klasör", tw: "目前資料夾"))];
+    if wd < sc(380) || !crate::search::has_folder() { let pc = crate::search::pc(); v.retain(|x| x.0 == pc); }
+    let mut x = pill.right - sc(6);
+    let mut out = vec![];
+    unsafe {
+        let (dc, f) = (GetDC(ptr::null_mut()), font(13, 400, ui_face()) as HFONT);
+        let of = SelectObject(dc, f);
+        for (pc, s) in v.into_iter().rev() {
+            let mut r = rc(0, 0, 0, 0);
+            DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            out.push((rc(x - r.right - sc(20), pill.top + sc(6), x, pill.bottom - sc(6)), pc, s));
+            x -= r.right + sc(22);
+        }
+        SelectObject(dc, of);
+        DeleteObject(f);
+        ReleaseDC(ptr::null_mut(), dc);
+    }
+    out
+}
+
+/// The address row changed (search on or off).
+pub fn chrome_dirty() { unsafe { InvalidateRect(ST.with_borrow(|s| s.tab), ptr::null(), 0) }; }
+
 /// Puts the address box inside the pill.
 pub fn place_edit(chrome: HWND) {
     unsafe {
@@ -924,7 +956,8 @@ pub fn place_edit(chrome: HWND) {
         GetClientRect(chrome, &mut r);
         let p = layout(r.right, 1).pill;
         let eh = sc(20);
-        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - sc(16)).max(0), eh, 1);
+        let right = scopes(&p).last().map_or(p.right - sc(16), |s| s.0.left - sc(6));
+        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (right - p.left - sc(40)).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
     }
 }
@@ -1051,6 +1084,13 @@ unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
     text(dc, if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    let scopes = scopes(&l.pill);
+    for (r, pc, s) in &scopes {
+        let on = *pc == crate::search::pc();
+        fill(dc, *r, if on { mix(pill(), pal().accent, 0.22) } else if hot == SCOPE + *pc as i32 { pal().hover } else { pill() }, sc(12));
+        SelectObject(dc, f_txt);
+        text(dc, s, *r, if on { pal().text } else { pal().dim }, DT_CENTER);
+    }
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
     if !focused {
@@ -1058,7 +1098,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
             SelectObject(dc, f_txt);
-            text(dc, &format!("Results for \u{201C}{q}\u{201D}"), rc(x0 + sc(6), l.pill.top, x1, l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &tf!("Результаты: «{}»", "Results for \u{201C}{}\u{201D}", zh: "“{}”的结果", tw: "「{}」的結果", q), rc(x0 + sc(6), l.pill.top, scopes.last().map_or(x1, |s| s.0.left - sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             let parts = crumbs_of(&dir);
             let width = |s: &str| { let mut r = rc(0, 0, 0, 0); DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX); r.right + sc(16) };
@@ -1179,7 +1219,8 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_SIZE => { place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_MOUSEMOVE => {
-            let k = match hit(&layout_now(), x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
+            let l = layout_now();
+            let k = match hit(&l, x, y) { NONE => scope_at(&l, x, y).map(|pc| SCOPE + pc as i32).or_else(|| crumb_at(x, y).map(|i| CRUMB + i as i32)).unwrap_or(NONE), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); }
@@ -1192,7 +1233,12 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let l = layout_now();
             let k = hit(&l, x, y);
             if k == NONE {
-                if let Some(i) = crumb_at(x, y) {
+                if let Some(pc) = scope_at(&l, x, y) {
+                    // the only one shown: the other place
+                    PostMessageW(GetParent(h), WM_UI, 26, if scopes(&l.pill).len() > 1 { pc } else { !pc } as isize);
+                } else if inside(&l.pill, x, y) && !asking() && crate::search::query().is_some() {
+                    PostMessageW(GetParent(h), WM_UI, 9, 0); // change the query
+                } else if let Some(i) = crumb_at(x, y) {
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if m == WM_LBUTTONDOWN && y < l.pill.top && crate::dual::drag_pane(h, x, y) {
@@ -1220,6 +1266,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             ShowWindow(lp as HWND, if (wp >> 16) == 0x0100 { SW_SHOW } else { SW_HIDE });
             if (wp >> 16) == 0x0200 {
                 set_asking(false); // left without a search: the box is an address again
+                place_edit(h);
                 SendMessageW(lp as HWND, 0x1501, 0, w("").as_ptr() as isize); // EM_SETCUEBANNER: no hint
             }
             InvalidateRect(h, ptr::null(), 0);

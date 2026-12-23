@@ -1,3 +1,8 @@
+> [!NOTE]
+> This is **WinRust Commander**, an unofficial version based on [Lemxy/WinRust](https://github.com/Lemxy/WinRust): a file manager with two panes, and notes.
+> **[下载安装包 / Download](https://github.com/baokeding/winrust-commander/releases/latest)** · [功能和安装说明 / About (Chinese)](FORK.md) · 34431731@qq.com
+> Below is the original project's README; its download links lead to the original WinRust.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="140"></p>
 
 <h1 align="center">WinRust</h1>

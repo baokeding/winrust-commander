@@ -244,6 +244,7 @@ pub(super) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     for v in st.hidden.iter_mut() { st.rows.append(v); }
     st.rows.retain(|r| !r.hdr);
     let grouped = group_on(&st.dir);
+    if col == 3 { fill_known_sizes(&st.dir, &mut st.rows); }
     if !net::is_net(&st.dir) { sort_rows(&mut st.rows, col, asc, grouped); } // Network keeps its order: computers first
     st.hidden = std::array::from_fn(|_| Vec::new());
     if grouped { let collapsed = st.collapsed; st.hidden = insert_headers(&mut st.rows, collapsed); }
@@ -313,6 +314,7 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
             rows.push(row(name, m.as_ref()));
         }
     }
+    if SORT_COL.load(Relaxed) == 3 { fill_known_sizes(dir, &mut rows); }
     sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), grouped);
     Some(rows)
 }
@@ -487,8 +489,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
         select_row(&child);
     }
     if !this_pc(&dir) {
-        let names = ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).filter(|r| r.dir && !r.hdr).map(|r| r.name.clone()).collect());
-        folder_sizes(h, dir, names);
+        folder_sizes(h, dir);
     }
 }
 

@@ -605,6 +605,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "commander-setup"
+version = "1.0.0"
+dependencies = [
+ "embed-resource",
+ "windows",
+ "windows-sys 0.61.2",
+ "winrust-common",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

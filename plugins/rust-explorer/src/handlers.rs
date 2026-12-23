@@ -114,7 +114,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { load(h, p) } }
-            7 => { ui::nav_refresh(); reload(h) }
+            7 => { ui::nav_refresh(); forget_sizes(&cur_dir()); reload(h) }
             8 => toggle_view(h),
             9 => search_focus(),
             10..=14 => {
@@ -135,6 +135,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             20 if let Some(key) = ui::nav_path(lp as usize).and_then(|p| p.to_str().and_then(|s| s.strip_prefix(recent::PREFIX)).map(str::to_string)) => recent::show(h, &key),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
             24 => theme::toggle(h),
+            26 => search::set_scope(h, lp != 0), // the switch in the address pill
             25 => new_menu(h), // the toolbar's "+": folder, text file, Word document
             23 if ftp::is(&cur_dir()) => ftp::menu(h, &cur_dir(), &[], None),
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
@@ -287,6 +288,8 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 reset_thumbs();
                 if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
+                InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0); // the arrow leaves the old column too
+                if c == 3 && !ui::searching() { folder_sizes(h, cur_dir()); }
             }
             LVN_BEGINDRAG => {
                 let (_, dir, paths) = selected();
@@ -381,7 +384,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         return 0;
                     }
                     0x48 if ctrl => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // Ctrl+H: hidden files
-                    0x74 => if showing_drives() { ui::nav_refresh(); }, // F5: reload below
+                    0x74 => { forget_sizes(&dir); if showing_drives() { ui::nav_refresh(); } } // F5: reload below
                     0x4D if ctrl => { toggle_view(h); return 0; } // Ctrl+M: details <-> thumbnails
                     // Ctrl+Shift+1..4 / 6: Explorer's extra large, large, medium, small icons / details; on the desktop 2, 3, 4 =
                     // large, medium, small icons

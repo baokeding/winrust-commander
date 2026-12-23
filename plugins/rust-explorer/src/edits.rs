@@ -5,26 +5,45 @@ use super::*;
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
-    let edit = ST.with_borrow(|st| st.edit);
+    let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
     unsafe {
+        if ui::asking() { // out of the search box: an address again
+            ui::set_asking(false);
+            SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr());
+            ui::place_edit(tab);
+            InvalidateRect(tab, ptr::null(), 0);
+        }
         ShowWindow(edit, SW_SHOW);
         SetFocus(edit);
     }
     put(edit, EM_SETSEL, 0, -1);
 }
 
-/// Address box in search mode: empty, a grey hint says what typing does (a "?" in front still works, for those used to it).
+/// Address box in search mode: a grey hint says what typing does (a "?" in front still works, for those used to it). Hits on
+/// screen: their query is there to be changed.
 pub(super) fn search_focus() {
-    let edit = ST.with_borrow(|st| st.edit);
+    let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
     ui::set_asking(true);
-    let hint = w(t!("Поиск файлов на всех дисках", "Search files on every drive", ja: "すべてのドライブのファイルを検索", pt: "Pesquisar arquivos em todas as unidades", zh: "在所有驱动器中搜索文件", es: "Buscar archivos en todas las unidades", fr: "Rechercher des fichiers sur tous les lecteurs"));
     unsafe {
-        SetWindowTextW(edit, w("").as_ptr());
-        SendMessageW(edit, 0x1501, 1, hint.as_ptr() as isize); // EM_SETCUEBANNER, shown while focused too
+        SetWindowTextW(edit, w(&search::query().unwrap_or_default()).as_ptr());
         SetFocus(edit);
     }
     ui::set_asking(true); // SetFocus ran the focus handlers; the box is still taking a search
-    unsafe { InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0) }; // the pill's magnifier
+    put(edit, EM_SETSEL, 0, -1);
+    search_hint();
+    ui::place_edit(tab); // narrower: the switch between folder and PC is beside it
+}
+
+/// What the empty search box says, and the switch beside it.
+pub(super) fn search_hint() {
+    let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
+    let hint = if search::pc() { t!("Поиск файлов на этом компьютере", "Search files on this PC", ja: "この PC のファイルを検索", pt: "Pesquisar arquivos neste computador", zh: "搜索本机所有磁盘", es: "Buscar archivos en este equipo", de: "Dateien auf diesem PC suchen", fr: "Rechercher des fichiers sur ce PC", tr: "Bu bilgisayarda dosya ara", tw: "搜尋本機所有磁碟") }
+        else { t!("Поиск в этой папке и вложенных", "Search this folder and below", ja: "このフォルダー以下を検索", pt: "Pesquisar nesta pasta e subpastas", zh: "搜索当前文件夹及子文件夹", es: "Buscar en esta carpeta y subcarpetas", de: "In diesem Ordner und Unterordnern suchen", fr: "Rechercher dans ce dossier et ses sous-dossiers", tr: "Bu klasörde ve alt klasörlerde ara", tw: "搜尋目前資料夾及子資料夾") };
+    unsafe {
+        SendMessageW(edit, 0x1501, 1, w(hint).as_ptr() as isize); // EM_SETCUEBANNER, shown while focused too
+        InvalidateRect(edit, ptr::null(), 1);
+        InvalidateRect(tab, ptr::null(), 0); // the pill's magnifier and switch
+    }
 }
 
 /// Trace of the icon drags (%TEMP%\rx-drag.log), to find out where one stops working. Cheap: a few lines per drag.

@@ -1,3 +1,8 @@
+> [!NOTE]
+> 这里是 **WinRust Commander**，基于 [Lemxy/WinRust](https://github.com/Lemxy/WinRust) 的非官方改版：左右双栏文件管理器和笔记。
+> **[下载安装包](https://github.com/baokeding/winrust-commander/releases/latest)** · [功能和安装说明](FORK.md) · 联系：34431731@qq.com
+> 下面是原项目的说明，里面的下载链接是原版 WinRust。
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="160"></p>
 
 <h1 align="center">WinRust</h1>

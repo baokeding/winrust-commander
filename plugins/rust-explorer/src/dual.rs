@@ -191,7 +191,7 @@ pub unsafe fn key(msg: &MSG, pane: HWND) -> bool { unsafe {
             }
             true
         }
-        0x52 if ctrl && !shift && !alt => { if first { reload(h); } true } // Ctrl+R reload (F5 copies here)
+        0x52 if ctrl && !shift && !alt => { if first { forget_sizes(&cur_dir()); reload(h); } true } // Ctrl+R reload (F5 copies here)
         _ => false,
     }
 }}
