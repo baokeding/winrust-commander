@@ -54,6 +54,7 @@ mod edits;
 mod locksmith; // "who is using this": the processes holding files open (Restart Manager)
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
 mod recent; // the left pane's "Frequent" folders and "Recent files" by kind
+mod lan; // who is on the local network, asked directly
 mod net; // "Network" in the left pane: the computers on the LAN and their shared folders
 mod theme; // the light / dark button of the toolbar: this program's own choice
 mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
@@ -139,6 +140,7 @@ const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once t
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
+const WM_NET: u32 = WM_APP + 13; // net.rs worker -> window: news about the network; wp = 1: a login is wanted
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 
@@ -2054,6 +2056,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_NET => { net::arrived(h, wp == 1); 0 }
             WM_DIRSIZE => {
                 let (era, name, n) = *Box::from_raw(wp as *mut (u32, String, u64));
                 if era == GEN.load(Relaxed) {

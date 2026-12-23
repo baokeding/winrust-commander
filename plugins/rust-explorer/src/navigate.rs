@@ -36,6 +36,7 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
         unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut si) };
         return si.iSysImageIndex;
     }
+    if let Some(i) = net::icon(p) { return i; }
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     // a folder customized by desktop.ini is marked read-only or system: only those need the disk (#629)
     let custom = dir && {

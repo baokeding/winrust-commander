@@ -244,7 +244,7 @@ pub(super) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     for v in st.hidden.iter_mut() { st.rows.append(v); }
     st.rows.retain(|r| !r.hdr);
     let grouped = group_on(&st.dir);
-    sort_rows(&mut st.rows, col, asc, grouped);
+    if !net::is_net(&st.dir) { sort_rows(&mut st.rows, col, asc, grouped); } // Network keeps its order: computers first
     st.hidden = std::array::from_fn(|_| Vec::new());
     if grouped { let collapsed = st.collapsed; st.hidden = insert_headers(&mut st.rows, collapsed); }
     st.rows.iter_mut().for_each(|r| r.thumb = -2);
@@ -281,9 +281,7 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
     if this_pc(dir) { return Some(ui::drive_rows()); }
     let grouped = group_on(dir);
     if net::is_net(dir) { // Network: computers, then a computer's shares, all folders
-        let mut rows: Vec<Row> = net::rows(dir)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, 0, true, false);
-        return Some(rows);
+        return Some(net::rows(dir)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect());
     }
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
@@ -427,6 +425,7 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
     let dir = net::real(&dir).unwrap_or(dir); // a share under Network: its real \\PC\share path
+    if !desk() { net::start(h, &dir); if net::silent(h, &dir) { return; } }
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() { ui::set_search(None); recent::left_starred(); } // a folder again: the pill shows its path, and rows group again
@@ -461,7 +460,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     }
     unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
     shellwin::navigated(&dir);
-    if !desk() { list_view(list, this_pc(&dir)); ui::place_edit(tab); }
+    if !desk() { list_view(list, this_pc(&dir)); if net::is_root(&dir) { ui::network_columns(list); } ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_dirty(); // the pane highlights where we are
     reset_thumbs();

@@ -76,7 +76,7 @@ pub fn frequent(skip: &[PathBuf]) -> Vec<PathBuf> {
     let t = now();
     let mut v: Vec<_> = v.into_iter().filter(|e| e.0 >= 2 && !skip.iter().any(|s| pins::same_path(s, &e.2))).collect();
     v.sort_by(|a, b| score(b.0, b.1, t).total_cmp(&score(a.0, a.1, t)));
-    v.into_iter().map(|e| e.2).filter(|p| p.is_dir()).take(FREQUENT_MAX).collect()
+    v.into_iter().map(|e| e.2).filter(|p| p.to_string_lossy().starts_with(r"\\") || p.is_dir()).take(FREQUENT_MAX).collect()
 }
 
 /// The target of a .lnk in the Recent folder.
