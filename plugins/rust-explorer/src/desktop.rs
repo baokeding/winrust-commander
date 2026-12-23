@@ -296,6 +296,7 @@ pub(super) fn new_item(h: HWND, dir: &PathBuf, id: i32) {
 pub(super) fn new_menu(h: HWND) {
     let dir = cur_dir();
     if virtual_place(&dir) { return; }
+    if ftp::is(&dir) { return ftp::new_folder(h, &dir); }
     let id = unsafe {
         let m = CreatePopupMenu();
         menu::item(m, 1, "\u{E8F4}", t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), false);

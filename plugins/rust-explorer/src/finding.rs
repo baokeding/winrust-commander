@@ -195,7 +195,7 @@ fn tree_size(p: &Path, stale: impl Fn() -> bool, budget: &mut usize) -> Option<u
 /// shortcut: walks with read_dir (no MFT, no cache); a drive root or spinning HDD is skipped so navigating folders
 /// does not saturate mechanical disks with recursive seeks.
 pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
-    if desk() || dir.parent().is_none() || names.is_empty() || virtual_place(&dir) || sh::is_portable(&dir)
+    if desk() || dir.parent().is_none() || names.is_empty() || virtual_place(&dir) || ftp::is(&dir) || sh::is_portable(&dir)
         || dir.to_string_lossy().starts_with(r"\\") { return; }
     static DIRSIZE_TX: std::sync::OnceLock<std::sync::mpsc::Sender<(u32, usize, PathBuf, Vec<String>)>> = std::sync::OnceLock::new();
     let tx = DIRSIZE_TX.get_or_init(|| {

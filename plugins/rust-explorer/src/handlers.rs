@@ -120,6 +120,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             10..=14 => {
                 let (list, dir, paths) = selected();
                 match wp {
+                    _ if ftp::is(&dir) => ftp::command(h, wp, &dir, &paths),
                     10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
                     12 if !virtual_place(&dir) => { paste(h, &dir); reload(h); }
                     13 if !virtual_place(&dir) && !in_zip() => {
@@ -135,6 +136,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
             24 => theme::toggle(h),
             25 => new_menu(h), // the toolbar's "+": folder, text file, Word document
+            23 if ftp::is(&cur_dir()) => ftp::menu(h, &cur_dir(), &[], None),
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
             _ => {}
@@ -287,7 +289,8 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
             }
             LVN_BEGINDRAG => {
-                let (_, _, paths) = selected();
+                let (_, dir, paths) = selected();
+                if ftp::is(&dir) { dual::drag_out(h, list, &paths); return 0; }
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
                 if desk() && paths.is_empty() { // only the Recycle Bin: no file for OLE (#261)
@@ -326,6 +329,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if let Some(b) = focus_hdr {
                     if matches!(vk, 0x0D | 0x20 | 0x25 | 0x27) { toggle_collapse(h, b); return 0; }
                 }
+                if ftp::is(&dir) && ftp::key(h, vk, ctrl, shift, &dir, &paths) { return 0; }
                 match vk {
                     0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
@@ -435,6 +439,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         }
                     } else if !new.is_empty() {
                         let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
+                        if let Some(from) = from.as_ref().filter(|f| ftp::is(f)) { ftp::rename(h, from, &new); return 0; }
                         if let Some(from) = from {
                             if matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done) { record_rename(&from, &new); } // shell reports failures itself; cancelled does nothing
                         }
@@ -462,6 +467,7 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     }
     let (_, dir, paths) = selected();
     if !paths.is_empty() { item_menu(h, &dir, &paths, Some(at)); }
+    else if ftp::is(&dir) { ftp::menu(h, &dir, &[], Some(at)); }
     else { bg_menu(h, Some(at)); }
 }
 

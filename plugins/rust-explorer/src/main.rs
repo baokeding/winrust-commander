@@ -55,6 +55,7 @@ mod locksmith; // "who is using this": the processes holding files open (Restart
 mod toys; // --toys: the resident helper behind Win+Shift+C (colour picker)
 mod recent; // the left pane's "Frequent" folders and "Recent files" by kind
 mod lan; // who is on the local network, asked directly
+mod ftp; // ftp:// folders
 mod net; // "Network" in the left pane: the computers on the LAN and their shared folders
 mod theme; // the light / dark button of the toolbar: this program's own choice
 mod menumgr; // "Manage the right-click menu": turn slow shell extensions off (Shell Extensions\Blocked)
@@ -141,6 +142,7 @@ const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" f
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_NET: u32 = WM_APP + 13; // net.rs worker -> window: news about the network; wp = 1: a login is wanted
+const WM_FTP: u32 = WM_APP + 14; // ftp.rs worker -> window: wp = Box<ftp::News>
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 
@@ -450,6 +452,7 @@ mod sh {
     fn item(p: &PathBuf) -> Result<IShellItem> {
         match ITEMS.with_borrow(|m| m.get(p).cloned()) {
             Some(it) => Ok(it),
+            None if super::ftp::is(p) => Err(E_FAIL.into()), // Windows would go and ask the server
             None => unsafe { SHCreateItemFromParsingName(PCWSTR(wide(p).as_ptr()), None) },
         }
     }
@@ -619,7 +622,7 @@ mod sh {
         std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             for (era, row, path) in rx {
-                if era != super::GEN.load(std::sync::atomic::Ordering::Relaxed) { continue; }
+                if era != super::GEN.load(std::sync::atomic::Ordering::Relaxed) || super::ftp::is(&path) { continue; }
                 let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
                 let t = super::thumb();
                 let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else { continue };
@@ -1139,6 +1142,7 @@ mod sh {
                 *e = match to {
                     None => DROPEFFECT_NONE,
                     Some(to) if super::is_bin(&to) => DROPEFFECT_MOVE,
+                    Some(to) if super::ftp::is(&to) => DROPEFFECT_COPY,
                     Some(to) if copies(k, self.dragged.borrow().first(), &to) => DROPEFFECT_COPY,
                     Some(_) => DROPEFFECT_MOVE,
                 }
@@ -1192,6 +1196,12 @@ mod sh {
                 return Ok(());
             };
             let paths = hdrop_paths(o.ok()?)?;
+            if super::ftp::is(&to) {
+                unsafe { *e = DROPEFFECT_COPY };
+                self.notify_drop(&o, pt, DROPEFFECT_COPY);
+                super::ftp::upload(self.main as *mut c_void, paths, to);
+                return Ok(());
+            }
             if super::is_bin(&to) {
                 // onto the Recycle Bin icon: into the bin, undoable, like Explorer
                 unsafe { *e = DROPEFFECT_MOVE };
@@ -2056,6 +2066,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_FTP => { ftp::arrived(h, *Box::from_raw(wp as *mut ftp::News)); 0 }
             WM_NET => { net::arrived(h, wp == 1); 0 }
             WM_DIRSIZE => {
                 let (era, name, n) = *Box::from_raw(wp as *mut (u32, String, u64));
@@ -2099,6 +2110,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
                     } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
                         load(h, THIS_PC.into());
+                    } else if let Some((p, login)) = ftp::parse(text) {
+                        ftp::remember(&p, login);
+                        load(h, p);
                     } else {
                         let p = PathBuf::from(text);
                         // \\server\share that is not open yet: Windows asks for the login (#23)

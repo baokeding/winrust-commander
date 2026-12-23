@@ -60,6 +60,12 @@ fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().p
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
     if this_pc(dir) { return vec![(pc_label().into(), dir.to_path_buf())]; }
+    if crate::ftp::is(dir) {
+        let mut up: Vec<_> = dir.ancestors().filter(|a| crate::ftp::is(a) && a.components().count() > 1).map(|a| (a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), a.to_path_buf())).collect();
+        up.reverse();
+        if let Some(first) = up.first_mut() { first.0 = crate::ftp::text(&first.1); }
+        return up;
+    }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());

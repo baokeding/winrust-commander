@@ -102,6 +102,7 @@ pub fn register_resident(dirs: &[PathBuf]) {
 /// The window now shows `dir`: the shell matches later requests against it.
 pub fn navigated(dir: &Path) {
     *DIR.lock().unwrap() = dir.to_string_lossy().into_owned();
+    if crate::ftp::is(dir) { return; } // the shell would ask the server, and wait
     REG.with_borrow(|rs| {
         for r in rs.iter().filter(|r| r.live) {
             if let Some(location) = pidl_variant(dir, r.desktop_pidl) {

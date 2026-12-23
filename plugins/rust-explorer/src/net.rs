@@ -23,6 +23,7 @@ fn levels(p: &Path) -> Option<Vec<String>> {
 pub fn real(p: &Path) -> Option<PathBuf> {
     let l = levels(p)?;
     if l.len() < 2 { return None; }
+    if l[0] == ftp::SCHEME { return Some(ftp::parse(&format!("ftp://{}", l[1..].join("/")))?.0); }
     let mut u = PathBuf::from(format!(r"\\{}\{}\", address(&l[0]), l[1]));
     for x in &l[2..] { u.push(x); }
     Some(u)
@@ -137,6 +138,7 @@ pub fn address_of(dir: &Path, name: &str) -> Option<String> {
 
 pub fn kind_of(dir: &Path, name: &str) -> Option<String> {
     if !levels(dir)?.is_empty() { return Some(t!("Общая папка", "Shared folder", zh: "共享文件夹", tw: "共用資料夾").into()); }
+    if ftp::parse(name).is_some() { return Some(t!("Сервер FTP", "FTP server", zh: "FTP 服务器", tw: "FTP 伺服器").into()); }
     let pc = t!("Компьютер", "Computer", zh: "电脑", tw: "電腦");
     let Some(h) = host(name) else { return Some(pc.into()) };
     if !h.up { return Some(t!("Не в сети", "Offline", zh: "电脑，不在线", tw: "電腦，不在線上").into()); }
@@ -151,10 +153,15 @@ pub fn kind_of(dir: &Path, name: &str) -> Option<String> {
 }
 
 pub fn icon(p: &Path) -> Option<i32> {
-    use windows_sys::Win32::UI::Shell::{SHGSI_SYSICONINDEX, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_DESKTOPPC, SIID_DRIVENET, SIID_PRINTER, SIID_WORLD};
+    use windows_sys::Win32::UI::Shell::{SIID_DESKTOPPC, SIID_DRIVENET, SIID_PRINTER, SIID_WORLD};
     let l = levels(p)?;
+    if l.first().is_some_and(|x| x == ftp::SCHEME) { return stock(SIID_DRIVENET); }
     let [pc] = l.as_slice() else { return None };
-    let id = match host(pc).map(|h| h.kind) { Some(lan::PRINTER) => SIID_PRINTER, Some(lan::ROUTER) => SIID_WORLD, Some(lan::OTHER) => SIID_DRIVENET, _ => SIID_DESKTOPPC };
+    stock(match host(pc).map(|h| h.kind) { Some(lan::PRINTER) => SIID_PRINTER, Some(lan::ROUTER) => SIID_WORLD, Some(lan::OTHER) => SIID_DRIVENET, _ => SIID_DESKTOPPC })
+}
+
+fn stock(id: i32) -> Option<i32> {
+    use windows_sys::Win32::UI::Shell::{SHGSI_SYSICONINDEX, SHGetStockIconInfo, SHSTOCKICONINFO};
     let mut si: SHSTOCKICONINFO = unsafe { std::mem::zeroed() };
     si.cbSize = size_of::<SHSTOCKICONINFO>() as u32;
     (unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut si) } >= 0).then_some(si.iSysImageIndex)
@@ -164,6 +171,7 @@ pub fn is_root(p: &Path) -> bool { levels(p).is_some_and(|l| l.is_empty()) }
 
 /// The status line of these places.
 pub fn status(dir: &Path) -> Option<String> {
+    if ftp::is(dir) { return ftp::status(dir); }
     let note = NOTE.with_borrow(|n| n.clone());
     if !note.is_empty() { return Some(note); }
     let l = levels(dir)?;
@@ -254,14 +262,14 @@ fn sign_in(h: HWND, unc: &str) -> bool {
 }
 
 /// New rows in place: the selection and the scroll position stay, the history does not grow.
-fn refresh(h: HWND) {
+pub fn refresh(h: HWND) {
     let dir = cur_dir();
     let Some(rows) = rows_of(&dir) else { return };
     let list = ST.with_borrow(|st| st.list);
     let at = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
     let (n, picked, changed) = ST.with_borrow_mut(|st| {
         let picked = usize::try_from(at).ok().and_then(|i| st.rows.get(i)).map(|r| r.name.clone());
-        let changed = !st.rows.iter().map(|r| &r.name).eq(rows.iter().map(|r| &r.name));
+        let changed = ftp::is(&dir) || !st.rows.iter().map(|r| &r.name).eq(rows.iter().map(|r| &r.name));
         if changed { st.rows = rows; st.labels.clear(); } else { st.rows.iter_mut().for_each(|r| r.icon = -1); }
         (st.rows.len(), picked, changed)
     });
@@ -318,7 +326,7 @@ fn shares(pc: &str) -> Result<Vec<String>, u32> {
 /// The rows of a virtual level (all folders), as far as known, in the order to show them.
 pub fn rows(dir: &Path) -> Option<Vec<String>> {
     match levels(dir)?.as_slice() {
-        [] => Some(table().into_iter().map(|x| x.0).collect()),
+        [] => Some(table().into_iter().map(|x| x.0).chain(ftp::sites()).collect()),
         [pc] => Some(lock(&SHARES).as_ref().and_then(|m| m.get(pc)).and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default()),
         _ => None,
     }

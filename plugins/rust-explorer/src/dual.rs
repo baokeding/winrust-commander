@@ -72,6 +72,7 @@ fn partner_dir(p: HWND) -> Option<PathBuf> {
     let n = unsafe { GetWindowTextW(p, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
     let s = String::from_utf16_lossy(&buf[..n]);
     if s == pc_label() { return Some(THIS_PC.into()); }
+    if let Some((d, _)) = ftp::parse(&s) { return Some(d); }
     let d = PathBuf::from(&s);
     (d.is_absolute() && d.is_dir()).then_some(d)
 }
@@ -88,6 +89,39 @@ fn ask(h: HWND, text: &str) -> bool {
     unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Commander").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION) == IDOK }
 }
 
+/// A folder of this computer in the other pane.
+pub fn other_folder(me: HWND) -> Option<PathBuf> { partner_dir(partner(me)?).filter(|d| !virtual_place(d) && !ftp::is(d) && zipx::split_zip(d).is_none()) }
+
+/// Copying where one of the panes shows an FTP folder: the pane that shows it runs the job and lists the folder again afterwards.
+fn between(h: HWND, other: HWND, paths: Vec<PathBuf>, to: &Path) {
+    let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => return warn(h, &e) };
+    let what = if paths.len() == 1 { paths[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { tf!("{} объектов", "{} items", zh: "{} 个项目", tw: "{} 個項目", paths.len()) };
+    if !ask(h, &tf!("Копировать {}\nв {}?", "Copy {}\nto {}?", zh: "复制 {}\n到 {}？", tw: "複製 {}\n到 {}？", what, address_text(to))) { return; }
+    if ftp::is(to) { ftp::upload(other, paths, to.to_path_buf()); } else { ftp::download(h, &paths, to.to_path_buf()); }
+}
+
+/// Rows of an FTP folder dragged with the mouse: dropped on the other pane they are copied into its folder. (Other programs
+/// would need the files to be on this computer already.)
+pub unsafe fn drag_out(h: HWND, list: HWND, paths: &[PathBuf]) { unsafe {
+    let Some(other) = partner(h).filter(|_| !paths.is_empty()) else { return };
+    SetCapture(list);
+    let mut m: MSG = std::mem::zeroed();
+    let mut drop = false;
+    while GetCapture() == list && GetMessageW(&mut m, ptr::null_mut(), 0, 0) > 0 {
+        let mut c = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut c);
+        let over = pane_of(WindowFromPoint(c)) == other;
+        match m.message {
+            WM_LBUTTONUP => { drop = over; break; }
+            WM_KEYDOWN if m.wParam == VK_ESCAPE as usize => break,
+            WM_MOUSEMOVE => _ = SetCursor(LoadCursorW(ptr::null_mut(), if over { IDC_HAND } else { IDC_NO })),
+            _ => { DispatchMessageW(&m); }
+        }
+    }
+    if GetCapture() == list { ReleaseCapture(); }
+    if drop && let Some(to) = other_folder(h) { ftp::download(h, paths, to); }
+}}
+
 /// F5 / F6: the selection of this pane into the other pane's folder.
 unsafe fn transfer(h: HWND, mv: bool) { unsafe {
     let (_, dir, paths) = selected();
@@ -98,6 +132,10 @@ unsafe fn transfer(h: HWND, mv: bool) { unsafe {
         return;
     };
     if pins::same_path(&dir, &to) { warn(h, t!("Обе панели показывают одну папку", "Both panes show the same folder", zh: "两栏是同一个文件夹", tw: "兩欄是同一個資料夾")); return; }
+    if ftp::is(&dir) || ftp::is(&to) {
+        if mv { return warn(h, t!("С FTP — только копирование (F5)", "With FTP: copying only (F5)", zh: "FTP 只能复制（F5），不能移动", tw: "FTP 只能複製（F5），不能移動")); }
+        return between(h, p, paths, &to);
+    }
     if mv && in_zip() { return; } // nothing can be moved out of an archive
     let paths = if in_zip() { match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return; } } } else { paths };
     let what = if paths.len() == 1 { paths[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { tf!("{} объектов", "{} items", zh: "{} 个项目", tw: "{} 個項目", paths.len()) };
@@ -131,7 +169,8 @@ pub unsafe fn key(msg: &MSG, pane: HWND) -> bool { unsafe {
         0x75 if plain => { if first { transfer(h, true); } true }  // F6 move
         0x76 if plain => { // F7 new folder, its name box open
             let dir = cur_dir();
-            if first && !virtual_place(&dir) && !in_zip() {
+            if first && ftp::is(&dir) { ftp::new_folder(h, &dir); }
+            else if first && !virtual_place(&dir) && !in_zip() {
                 let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true);
                 reload(h);
                 rename_new(made);
@@ -140,7 +179,8 @@ pub unsafe fn key(msg: &MSG, pane: HWND) -> bool { unsafe {
         }
         0x77 if plain => { // F8 delete to the Recycle Bin
             let (_, dir, paths) = selected();
-            if first && !paths.is_empty() && !in_zip() { delete_to_bin(h, &paths, &dir); reload(h); }
+            if first && ftp::is(&dir) { if !paths.is_empty() { ftp::delete(h, &paths); } }
+            else if first && !paths.is_empty() && !in_zip() { delete_to_bin(h, &paths, &dir); reload(h); }
             true
         }
         0x55 if ctrl && !shift && !alt => { // Ctrl+U: swap the folders
@@ -170,7 +210,7 @@ pub fn on_destroy() {
     let side = SIDE.get();
     if side == 0 { return; }
     let dir = cur_dir();
-    if !dir.as_os_str().is_empty() {
+    if !dir.as_os_str().is_empty() && !ftp::is(&dir) { // a server may be off next time: the last ordinary folder stays
         let f = dir_file(side);
         let _ = fs::create_dir_all(f.parent().unwrap_or(&f));
         let _ = fs::write(f, dir.to_string_lossy().as_bytes());

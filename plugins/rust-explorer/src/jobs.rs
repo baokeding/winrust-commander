@@ -28,7 +28,7 @@ impl Progress {
         Arc::new(Progress { what, files: 0.into(), total_files: 0.into(), bytes: 0.into(), total_bytes: 0.into(), cancel: false.into(), started: Instant::now() })
     }
 
-    fn cancelled(&self) -> bool {
+    pub fn cancelled(&self) -> bool {
         self.cancel.load(Relaxed)
     }
 }
@@ -69,14 +69,14 @@ pub(super) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction
 
 pub(super) enum JobProduct { Undo(UndoAction), Invalidate, None }
 
-struct JobError { message: String, invalidate_undo: bool }
+pub(super) struct JobError { message: String, invalidate_undo: bool }
 
 impl From<String> for JobError {
     fn from(message: String) -> Self { Self { message, invalidate_undo: false } }
 }
 
 /// Runs `f` on a worker thread; its error and undo record are posted to `h` as WM_JOB (wp = Box<JobDone>).
-fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
+pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
     if RUNNING.swap(true, Relaxed) {
         return false;
     }
@@ -118,7 +118,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
 // ---------- walking ----------
 
 /// A file or folder to create: (source, path relative to the destination, size; None = folder).
-type Entry = (PathBuf, PathBuf, Option<u64>);
+pub(super) type Entry = (PathBuf, PathBuf, Option<u64>);
 
 fn is_folder_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()))
@@ -130,7 +130,7 @@ fn folder_link_in(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Everything under `src`, folders before their contents. Links and junctions to folders are not followed (no loops).
-fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::Result<()> {
+pub(super) fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::Result<()> {
     let md = fs::symlink_metadata(src)?;
     if md.is_dir() {
         out.push((src.to_path_buf(), rel.clone(), None));

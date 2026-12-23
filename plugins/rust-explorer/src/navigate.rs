@@ -39,11 +39,11 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
     if let Some(i) = net::icon(p) { return i; }
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     // a folder customized by desktop.ini is marked read-only or system: only those need the disk (#629)
-    let custom = dir && {
+    let custom = dir && !ftp::is(p) && {
         let a = unsafe { windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(w(&p.to_string_lossy()).as_ptr()) };
         a != u32::MAX && a & 0x5 != 0 // READONLY | SYSTEM
     };
-    let own = custom || (!dir && matches!(ext.as_str(), "exe" | "lnk" | "ico" | "url" | "scr"));
+    let own = !ftp::is(p) && (custom || (!dir && matches!(ext.as_str(), "exe" | "lnk" | "ico" | "url" | "scr")));
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
     let attr = if dir { 0x10 } else { 0x80 }; // DIRECTORY / NORMAL
     let flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON | if own { 0 } else { SHGFI_USEFILEATTRIBUTES };
@@ -121,7 +121,7 @@ pub(super) fn virtual_place(path: &Path) -> bool { this_pc(path) || net::is_net(
 pub(super) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC") }
 
 pub(super) fn address_text(path: &Path) -> String {
-    if this_pc(path) { pc_label().into() } else { path.to_string_lossy().into_owned() }
+    if this_pc(path) { pc_label().into() } else if ftp::is(path) { ftp::text(path) } else { path.to_string_lossy().into_owned() }
 }
 
 pub(super) fn window_target() -> (PathBuf, Option<String>) {
@@ -130,6 +130,7 @@ pub(super) fn window_target() -> (PathBuf, Option<String>) {
 }
 
 pub(super) fn up_target(path: &Path) -> Option<PathBuf> {
+    if ftp::is_root(path) { return Some(net::root()); }
     if let Some(pc) = net::up_from_share(path) { return Some(pc); } // a share's root: up to the computer's shares
     path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
         .or_else(|| path.has_root().then(|| THIS_PC.into()))

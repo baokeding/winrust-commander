@@ -38,6 +38,7 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
 }
 
 pub(super) fn properties(path: &PathBuf) {
+    if ftp::is(path) { return; }
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -70,6 +71,7 @@ pub(super) fn rename_new(name: Option<String>) {
 /// same drive (a rename), shell items, and folders that need elevation go through the shell.
 pub(super) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
+    if ftp::paste(h, dir) { return; }
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
         // only text or a picture on the clipboard: Ctrl+V does nothing, as in Explorer, not a "FORMATETC" error box
@@ -137,6 +139,7 @@ pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
+    if ftp::is(&p) { return if is_dir { load(h, p) } else { ftp::open(h, &p) }; }
     // a file inside a zip: a real copy in the temp folder first
     let p = match zip_names(std::slice::from_ref(&p)) {
         Some((arc, names)) if !is_dir => match materialize(&arc, &names) {
