@@ -119,7 +119,7 @@ fn window() -> bool {
     ];
     if there { b.push((REMOVE, t!("Удалить", "Remove", zh: "卸载", tw: "解除安裝").to_string())); }
     let limit = if LIMITED {
-        tf!("\nПробная версия на 1 год. Связь: {}", "\nTrial version, 1 year. Contact: {}", zh: "\n试用版，免费用 1 年。联系方式：{}", tw: "\n試用版，免費用 1 年。聯絡方式：{}", CONTACT)
+        tf!("\nБесплатно 1 год. Связь: {}", "\nFree to use for 1 year. Contact: {}", zh: "\n免费使用 1 年。联系方式：{}", tw: "\n免費使用 1 年。聯絡方式：{}", CONTACT)
     } else { tf!("\nСвязь: {}", "\nContact: {}", zh: "\n联系方式：{}", tw: "\n聯絡方式：{}", CONTACT) };
     let (hit, toys) = ask(
         &tf!("WinRust Commander {}", "WinRust Commander {}", env!("CARGO_PKG_VERSION")),

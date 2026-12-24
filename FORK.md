@@ -12,7 +12,7 @@
 - 需要 64 位 Windows 10 / 11。不必先装 WinRust；装了也不会改动它，两边各自更新互不影响。装了 WinRust 的搜索服务时，搜本机立刻出结果；没装也能搜，边找边显示。
 - 桌面、任务栏和 Win+E 不由安装包接管。
 - 安装包没有代码签名，Windows 可能提示「已保护你的电脑」，点「更多信息」>「仍要运行」。请只从本仓库的 Releases 下载。
-- **安装包是试用版，从第一次运行起免费用 1 年**，不用注册，最后 7 天每天提醒一次。到期后文件夹自动恢复成原来的打开方式，文件不受影响，笔记可以继续用。想继续使用或有问题，联系 34431731@qq.com。
+- **安装包从第一次运行起可免费使用 1 年**，不用注册，最后 7 天每天提醒一次。到期后文件夹自动恢复成原来的打开方式，文件不受影响，笔记可以继续用。想继续使用或有问题，联系 34431731@qq.com。
 
 ## 新增功能
 
@@ -45,7 +45,7 @@
 
 ## 构建
 
-安装包：`scripts\build-commander-setup.ps1`（试用版，期限在 `trial.rs`），加 `-Full` 打出不限期的版本。结果在 `target\setup`。平时直接 `cargo build` 的程序没有期限。
+安装包：`scripts\build-commander-setup.ps1`（使用期 1 年，在 `trial.rs`），加 `-Full` 打出不限期的版本。结果在 `target\setup`。平时直接 `cargo build` 的程序没有期限。
 
 ```powershell
 cargo build --release -p rust-explorer          # target\release\rust-explorer.exe

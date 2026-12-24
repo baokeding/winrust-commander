@@ -26,17 +26,17 @@ pub fn go_on(quiet: bool) -> bool {
     if n > 0 {
         if get_dword(KEY, "Told") != Some(now) { // once a day in the last week
             set_dword(KEY, "Told", now);
-            say(&tf!("Осталось дней пробного срока: {}. Чтобы пользоваться дальше, напишите: {}", "{} days of the trial are left. To go on using it, write to {}",
-                zh: "试用还剩 {} 天。想继续使用，请联系：{}", tw: "試用還剩 {} 天。想繼續使用，請聯絡：{}", n, CONTACT));
+            say(&tf!("Осталось дней: {}. Чтобы пользоваться дальше, напишите: {}", "{} days of your free year are left. To go on using it, write to {}",
+                zh: "使用期还剩 {} 天。想继续使用，请联系：{}", tw: "使用期還剩 {} 天。想繼續使用，請聯絡：{}", n, CONTACT));
         }
         return true;
     }
     let exe = env::current_exe().unwrap_or_default().with_file_name("uninstall.exe");
     if exe.is_file() { let _ = std::process::Command::new(exe).arg("--give-back").status(); }
-    say(&tf!("Пробный срок (1 год) закончился. Папки снова открываются как раньше, ваши файлы и заметки на месте.\n\nЧтобы пользоваться дальше, напишите: {}",
-        "The trial (1 year) is over. Folders open the way they did before; your files and notes are untouched.\n\nTo go on using it, write to {}",
-        zh: "1 年试用期已到。文件夹已恢复成原来的打开方式，你的文件和笔记都不受影响。\n\n想继续使用，请联系：{}",
-        tw: "1 年試用期已到。資料夾已恢復成原來的開啟方式，你的檔案和筆記都不受影響。\n\n想繼續使用，請聯絡：{}", CONTACT));
+    say(&tf!("Бесплатный год закончился. Папки снова открываются как раньше, ваши файлы и заметки на месте.\n\nЧтобы пользоваться дальше, напишите: {}",
+        "Your free year is over. Folders open the way they did before; your files and notes are untouched.\n\nTo go on using it, write to {}",
+        zh: "1 年使用期已到。文件夹已恢复成原来的打开方式，你的文件和笔记都不受影响。\n\n想继续使用，请联系：{}",
+        tw: "1 年使用期已到。資料夾已恢復成原來的開啟方式，你的檔案和筆記都不受影響。\n\n想繼續使用，請聯絡：{}", CONTACT));
     // the folder that was asked for still opens
     if let Some(d) = env::args().nth(1).filter(|d| !d.starts_with("--") && Path::new(d).is_dir()) { let _ = std::process::Command::new("explorer.exe").arg(d).spawn(); }
     false
