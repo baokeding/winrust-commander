@@ -1454,8 +1454,88 @@ struct Drive { root: String, title: String, kind: &'static str, cap: Option<(u64
 
 thread_local! { static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
 
+/// Name and space of the volumes, asked on threads of their own: a drive that does not answer (the dead CD part of a USB
+/// stick, a disk that spins up) used to freeze every window. A late answer refreshes the list; a drive that is still
+/// silent is not asked again.
+mod volumes {
+    use super::{w, wstr};
+    use std::{ptr, sync::{Condvar, Mutex, MutexGuard}, time::Instant};
+
+    pub type Info = (String, Option<(u64, u64)>);
+    #[derive(Clone)]
+    pub(super) struct Slot { pub(super) busy: bool, pub(super) fresh: bool, pub(super) late: Vec<isize>, info: Info }
+    const EMPTY: Slot = Slot { busy: false, fresh: false, late: Vec::new(), info: (String::new(), None) };
+    static SLOTS: Mutex<[Slot; 26]> = Mutex::new([EMPTY; 26]);
+    static DONE: Condvar = Condvar::new();
+
+    pub(super) fn slots() -> MutexGuard<'static, [Slot; 26]> { SLOTS.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    pub fn ask(i: usize) { ask_with(i, read); }
+
+    pub(super) fn ask_with(i: usize, read: fn(usize) -> Info) {
+        {
+            let mut s = slots();
+            if s[i].busy || s[i].fresh { return; } // fresh: the late answer this refresh was made for
+            s[i].busy = true;
+        }
+        let run = move || {
+            let info = read(i);
+            let mut s = slots();
+            let late = std::mem::take(&mut s[i].late);
+            s[i] = Slot { busy: false, fresh: !late.is_empty(), late: vec![], info };
+            drop(s);
+            DONE.notify_all();
+            // as if the drive had just arrived: the window reads the list again
+            for h in late { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(windows_sys::Win32::UI::WindowsAndMessaging::GetParent(h as _), 0x0219, 7, 0) }; }
+        };
+        if std::thread::Builder::new().spawn(run).is_err() { slots()[i].busy = false; }
+    }
+
+    /// Waits until `until` at most; then what was known before, and `h` hears of the answer when it comes.
+    pub fn answer(i: usize, until: Instant, h: isize) -> Info {
+        let mut s = slots();
+        while s[i].busy {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || !s[i].late.is_empty() { // waited for once: known to be slow
+                if !s[i].late.contains(&h) { s[i].late.push(h); }
+                break;
+            }
+            s = DONE.wait_timeout(s, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        if !s[i].busy { s[i].fresh = false; }
+        s[i].info.clone()
+    }
+
+    fn read(i: usize) -> Info {
+        use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumeInformationW};
+        let path = w(&format!("{}:\\", (b'A' + i as u8) as char));
+        let (mut label, mut free, mut total) = ([0u16; 64], 0u64, 0u64);
+        unsafe {
+            if GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) == 0 { return Info::default(); }
+            let ok = GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut total, ptr::null_mut()) != 0 && total > 0;
+            (wstr(label.as_ptr()), ok.then_some((free, total)))
+        }
+    }
+
+    #[test]
+    fn a_silent_drive_does_not_hold_the_window() {
+        use std::time::Duration;
+        let i = 1; // B:
+        fn slow(_: usize) -> Info { std::thread::sleep(Duration::from_millis(600)); ("stick".into(), None) }
+        let t = Instant::now();
+        ask_with(i, slow);
+        assert_eq!(answer(i, t + Duration::from_millis(100), 1), Info::default());
+        ask_with(i, |_| panic!("asked twice"));
+        assert!(t.elapsed() < Duration::from_millis(400) && slots()[i].busy);
+        std::thread::sleep(Duration::from_millis(800));
+        ask_with(i, |_| panic!("the late answer is there"));
+        assert_eq!(answer(i, Instant::now(), 1).0, "stick");
+        assert!(!slots()[i].fresh);
+    }
+}
+
 fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     let mut drives = Vec::new();
     unsafe {
         let mask = GetLogicalDrives();
@@ -1473,20 +1553,16 @@ fn drive_inventory() -> Vec<Drive> {
                 _ => continue,
             };
             // Do not query a network share's metadata: an unavailable share can stall the UI.
-            let mut label = [0u16; 64];
-            let mut cap = None;
-            if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
-                ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) != 0
-            {
-                let (mut free, mut total) = (0u64, 0u64);
-                if GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut total, ptr::null_mut()) != 0 && total > 0 {
-                    cap = Some((free, total));
-                }
-            }
-            let label = wstr(label.as_ptr());
-            let name = if label.is_empty() { kind } else { &label };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon });
+            if icon != SIID_DRIVENET { volumes::ask(i as usize); }
+            drives.push(Drive { root, title: String::new(), kind, cap: None, icon });
         }
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    for d in &mut drives {
+        let letter = d.root.as_bytes()[0];
+        let (label, cap) = if d.icon == SIID_DRIVENET { Default::default() } else { volumes::answer((letter - b'A') as usize, until, NAVWND.get()) };
+        d.title = format!("{} ({}:)", if label.is_empty() { d.kind } else { &label }, letter as char);
+        d.cap = cap;
     }
     drives
 }
