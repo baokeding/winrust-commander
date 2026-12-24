@@ -154,6 +154,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { load(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
+    else if iso::is(&p) { note_recent(&p); iso::open(h, p); }
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { note_recent(&p); let _ = std::process::Command::new(exe).arg(&p).spawn(); }
     else if is_note(&p) && notes_exe().is_some() { note_recent(&p); open_notes(&[p.as_os_str()]); } // elsewhere it opens in the browser
     else {

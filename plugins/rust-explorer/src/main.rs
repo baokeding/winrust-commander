@@ -63,6 +63,7 @@ mod bulkrename; // "Rename in bulk" in the right-click menu (PowerToys PowerRena
 mod resize; // "Resize pictures" in the right-click menu (PowerToys Image Resizer)
 mod peek; // Space: the file in a window of its own (PowerToys Peek)
 mod search; // this PC or the current folder and below
+mod iso; // a disc image opens as a drive (Windows' own virtual CD drive)
 mod trial; // the time limit of the setup that is handed out
 mod dual; // rust-commander: two panes side by side, Total Commander keys
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
@@ -2019,6 +2020,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 0
             }
             ui::WM_UI => on_ui(h, wp, lp),
+            iso::WM_ISO => { iso::done(h, wp); 0 }
             search::WM_FOUND => { search::on_found(h, wp); 0 }
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
             0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
