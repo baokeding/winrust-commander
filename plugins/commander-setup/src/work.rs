@@ -14,8 +14,6 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = "WinRust Toys";
 /// What opened folders before us: a subkey per class with the values `command` and `delegate`, each only if it was there.
 const BEFORE: &str = r"Software\WinRust Commander\Before";
-const OURS: &str = r"Software\WinRust Commander";
-const AFTER_TRIAL: &str = "FoldersAfterTrial";
 const CLASSES: [&str; 3] = ["Directory", "Drive", "Folder"];
 
 fn base(var: &str) -> PathBuf { PathBuf::from(env::var_os(var).unwrap_or_default()) }
@@ -98,7 +96,6 @@ fn take_folders() -> Result<(), String> {
 
 /// Folders open as before us. What another program took over since then stays its own.
 pub fn give_folders_back() {
-    reg::delete_value(OURS, AFTER_TRIAL);
     for c in CLASSES.into_iter().filter(|c| is_ours(c)) {
         let (key, kept) = (command_key(c), format!(r"{BEFORE}\{c}"));
         for (name, old) in [("", "command"), ("DelegateExecute", "delegate")] {
@@ -115,21 +112,6 @@ pub fn give_folders_back() {
     reg::delete_key(BEFORE);
 }
 
-/// The trial is over: folders go back, and whether they were ours is remembered for the day it is unlocked.
-pub fn trial_over() {
-    if !CLASSES.iter().any(|c| is_ours(c)) { return; } // every later start says it again
-    give_folders_back();
-    let _ = reg::set_number(OURS, AFTER_TRIAL, 1);
-}
-
-/// Unlocked: folders open with Commander again if they did until the trial ended.
-pub fn unlocked() {
-    if reg::get_number(OURS, AFTER_TRIAL) == Some(1) && take_folders().is_ok() { reg::delete_value(OURS, AFTER_TRIAL); }
-}
-
-/// A code was entered here once (rust-explorer checks it, this is only for the text of the window).
-pub fn has_code() -> bool { reg::get(OURS, "Code").is_some() }
-
 /// The program a command starts exists. A path we cannot tell apart (no quotes, variables) counts as there.
 fn program_there(command: &str) -> bool {
     let Some(p) = command.trim_start().strip_prefix('"').and_then(|c| c.split('"').next()) else { return true };
@@ -138,7 +120,7 @@ fn program_there(command: &str) -> bool {
 
 fn drop_toys() { if reg::get(RUN, RUN_NAME).is_some_and(|c| c.eq_ignore_ascii_case(&toys_command())) { reg::delete_value(RUN, RUN_NAME); } }
 
-/// Settings, notes, saved logins, the first day of the trial and the unlock code (HKCU\Software\WinRust Commander) stay.
+/// Settings, notes, saved logins, the first day of the trial (HKCU\Software\WinRust Commander) stay.
 pub fn uninstall() -> Result<(), String> {
     give_folders_back();
     drop_toys();
@@ -217,20 +199,6 @@ mod tests {
             fs::remove_file(&old).unwrap();
             give_folders_back();
             assert!(!exists(&open_key("Directory")));
-
-            // the trial ends, starts once more, and is unlocked
-            reg::set(&command_key("Drive"), "", "").unwrap();
-            take_folders().unwrap();
-            trial_over();
-            trial_over();
-            assert!(!CLASSES.iter().any(|c| is_ours(c)));
-            unlocked();
-            assert!(CLASSES.iter().all(|c| is_ours(c)) && reg::get_number(OURS, AFTER_TRIAL).is_none());
-            // folders were never ours: unlocking does not take them
-            give_folders_back();
-            trial_over();
-            unlocked();
-            assert!(!CLASSES.iter().any(|c| is_ours(c)));
 
             reg::set(RUN, RUN_NAME, "\"C:\\elsewhere\\winrust-toys.exe\" --toys").unwrap();
             drop_toys();

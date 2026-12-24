@@ -26,17 +26,3 @@
 125 ICON "../../assets/icons/explorer/c5.ico"
 126 ICON "../../assets/icons/explorer/c6.ico"
 127 ICON "../../assets/icons/explorer/c7.ico"
-
-// the unlock code of the trial (src/trial.rs puts the texts in)
-200 DIALOGEX 0, 0, 270, 134
-STYLE 0x80C808C0 // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER | DS_MODALFRAME | DS_SETFONT
-CAPTION "WinRust Commander"
-FONT 9, "Segoe UI"
-BEGIN
-    LTEXT "", 10, 10, 9, 250, 62, 0x80 // SS_NOPREFIX
-    EDITTEXT 11, 10, 75, 250, 14, 0x80 // ES_AUTOHSCROLL
-    LTEXT "", 12, 10, 93, 250, 12, 0x80
-    PUSHBUTTON "", 13, 10, 112, 76, 15
-    DEFPUSHBUTTON "", 1, 122, 112, 66, 15
-    PUSHBUTTON "", 2, 194, 112, 66, 15
-END

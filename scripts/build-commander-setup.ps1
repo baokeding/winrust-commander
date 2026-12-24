@@ -1,5 +1,5 @@
 # WinRust Commander's setup: builds Commander and the notes, puts them into one exe.
-#   powershell -ExecutionPolicy Bypass -File scripts\build-commander-setup.ps1          for others: stops after 60 days
+#   powershell -ExecutionPolicy Bypass -File scripts\build-commander-setup.ps1          for others: stops after a year
 #   powershell -ExecutionPolicy Bypass -File scripts\build-commander-setup.ps1 -Full    without the limit
 param([switch]$Full)
 # Its own target folder: the paths of this computer (user name) are cut out of the released programs, which needs other flags.

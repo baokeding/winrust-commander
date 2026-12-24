@@ -15,12 +15,6 @@ pub fn get(key: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf).trim_end_matches('\0').to_string())
 }
 
-pub fn get_number(key: &str, name: &str) -> Option<u32> {
-    let (mut v, mut len) = (0u32, 4u32);
-    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w(key).as_ptr(), w(name).as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut v as *mut u32 as _, &mut len) } == 0;
-    ok.then_some(v)
-}
-
 fn put(key: &str, name: &str, ty: u32, data: *const u8, len: usize) -> Result<(), String> {
     match unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, w(key).as_ptr(), w(name).as_ptr(), ty, data as _, len as u32) } {
         0 => Ok(()),

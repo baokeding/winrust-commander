@@ -13,7 +13,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::UI::{Controls::*, Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify}, WindowsAndMessaging::{IDCANCEL, IDOK}};
 
 pub const CONTACT: &str = "34431731@qq.com";
-/// Said before anything is installed: the program stops after its 60 days unless it is unlocked (plugins\rust-explorer\src\trial.rs).
+/// Said before anything is installed: the program stops after a year (plugins\rust-explorer\src\trial.rs).
 const LIMITED: bool = option_env!("COMMANDER_TRIAL").is_some();
 
 const REPLACE: i32 = 100;
@@ -102,8 +102,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let has = |s: &str| a.iter().any(|x| x == s);
     let quiet = has("--quiet");
-    if has("--give-back") { work::trial_over(); tell_shell(); return; } // the trial is over
-    if has("--take-back") { work::unlocked(); tell_shell(); return; }
+    if has("--give-back") { work::give_folders_back(); tell_shell(); return; } // the trial is over
     let ok = if has("--uninstall") { uninstall(quiet) } else if has("--install") { install(!has("--no-folders"), has("--toys"), quiet) } else { window() };
     std::process::exit(!ok as i32);
 }
@@ -119,8 +118,8 @@ fn window() -> bool {
             zh: "只安装，不替换\n从开始菜单打开，文件夹的打开方式不变。", tw: "只安裝，不取代\n從開始功能表開啟，資料夾的開啟方式不變。").to_string()),
     ];
     if there { b.push((REMOVE, t!("Удалить", "Remove", zh: "卸载", tw: "解除安裝").to_string())); }
-    let limit = if LIMITED && work::has_code() { t!("\nРазблокировано.", "\nUnlocked.", zh: "\n已解锁，不限期。", tw: "\n已解鎖，不限期。").to_string() } else if LIMITED {
-        tf!("\nПробная версия на 2 месяца (60 дней), затем 5 юаней один раз. Связь: {}", "\nTrial version, 2 months (60 days), then 5 CNY once. Contact: {}", zh: "\n试用版，可用 2 个月（60 天），之后付 5 元永久解锁。联系方式：{}", tw: "\n試用版，可用 2 個月（60 天），之後付 5 元永久解鎖。聯絡方式：{}", CONTACT)
+    let limit = if LIMITED {
+        tf!("\nПробная версия на 1 год. Связь: {}", "\nTrial version, 1 year. Contact: {}", zh: "\n试用版，免费用 1 年。联系方式：{}", tw: "\n試用版，免費用 1 年。聯絡方式：{}", CONTACT)
     } else { tf!("\nСвязь: {}", "\nContact: {}", zh: "\n联系方式：{}", tw: "\n聯絡方式：{}", CONTACT) };
     let (hit, toys) = ask(
         &tf!("WinRust Commander {}", "WinRust Commander {}", env!("CARGO_PKG_VERSION")),

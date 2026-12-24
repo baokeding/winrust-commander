@@ -165,9 +165,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if this_pc(&cur_dir()) {
         let menu = CreatePopupMenu();
         menu::item(menu, 1, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理"), false);
-        let trial = trial::menu_label();
-        if let Some(t) = &trial { menu::item(menu, 47, "\u{E785}", t, false); }
-        match menu::track(h, menu) { 1 => { ui::nav_refresh(); reload(h); } 47 => trial::from_menu(h), _ => {} }
+        if menu::track(h, menu) == 1 { ui::nav_refresh(); reload(h); }
         return;
     }
     let m = CreatePopupMenu();
@@ -218,7 +216,6 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理"), false);
         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）", es: "Uso del disco (WinRust Disk)", de: "Speicherbelegung (WinRust Disk)", fr: "Utilisation du disque (WinRust Disk)", tr: "Disk kullanımı (WinRust Disk)", tw: "磁碟使用量（WinRust Disk）"), false); }
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容"), false);
-        if let Some(t) = trial::menu_label() { menu::sep(m); menu::item(m, 47, "\u{E785}", &t, false); }
     } else {
         let sort = CreatePopupMenu();
         menu::item(sort, 8, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", es: "Ordenar íconos por nombre", de: "Symbole nach Name sortieren", fr: "Trier les icônes par nom", tr: "Simgeleri ada göre sırala", tw: "依名稱排列圖示"), false);
@@ -277,7 +274,6 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
         1 | 2 | 45 | 46 => return new_item(h, &dir, id),
-        47 => return trial::from_menu(h),
         3 => paste(h, &dir),
         5 => properties(&dir),
         _ => {}
